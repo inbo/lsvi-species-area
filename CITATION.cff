@@ -1,0 +1,33 @@
+cff-version: 1.2.0
+message: If you use this software, please cite it using these metadata.
+title: "Oppervlakte-afhankelijke drempelwaardes voor sleutelsoorten in de LSVI"
+authors:
+- given-names: Ward
+  family-names: Langeraert
+  affiliation: Instituut voor Natuur- en Bosonderzoek (INBO)
+  orcid: 0000-0002-5900-8109
+- given-names: Hans
+  family-names: Van Calster
+  affiliation: Instituut voor Natuur- en Bosonderzoek (INBO)
+  orcid: 0000-0001-8595-8426
+- given-names: Toon
+  family-names: Westra
+  affiliation: Instituut voor Natuur- en Bosonderzoek (INBO)
+  orcid: 0000-0003-2478-9459
+keywords:
+- LSVI
+- sleutelsoorten
+- species-area relationship
+- habitatmonitoring
+contact:
+- given-names: Ward
+  family-names: Langeraert
+  affiliation: Instituut voor Natuur- en Bosonderzoek (INBO)
+  orcid: 0000-0002-5900-8109
+doi: ~
+license: CC-BY-4.0
+repository-code: https://github.com/inbo/lsvi-species-area/
+type: software
+abstract: "Methodologische verkenning en reproduceerbare workflow voor het bepalen
+  van oppervlakte-afhankelijke drempelwaardes voor sleutelsoorten in de LSVI."
+version: 0.0.0

@@ -1,0 +1,50 @@
+{
+  "access_right": "open",
+  "communities": [
+    {
+      "identifier": "inbo"
+    }
+  ],
+  "contributors": [
+    {
+      "name": "Langeraert, Ward",
+      "affiliation": "Instituut voor Natuur- en Bosonderzoek (INBO)",
+      "orcid": "0000-0002-5900-8109",
+      "type": "ContactPerson"
+    },
+    {
+      "name": "Research Institute for Nature and Forest (INBO)",
+      "type": "RightsHolder"
+    }
+  ],
+  "creators": [
+    {
+      "name": "Langeraert, Ward",
+      "affiliation": "Instituut voor Natuur- en Bosonderzoek (INBO)",
+      "orcid": "0000-0002-5900-8109"
+    },
+    {
+      "name": "Van Calster, Hans",
+      "affiliation": "Instituut voor Natuur- en Bosonderzoek (INBO)",
+      "orcid": "0000-0001-8595-8426"
+    },
+    {
+      "name": "Westra, Toon",
+      "affiliation": "Instituut voor Natuur- en Bosonderzoek (INBO)",
+      "orcid": "0000-0003-2478-9459"
+    }
+  ],
+  "description": "<p>Methodologische verkenning en reproduceerbare workflow voor het bepalen van oppervlakte-afhankelijke drempelwaardes voor sleutelsoorten in de LSVI.<\/p>",
+  "keywords": [
+    "LSVI",
+    "sleutelsoorten",
+    "species-area relationship",
+    "habitatmonitoring"
+  ],
+  "language": "nld",
+  "license": "cc-by-4.0",
+  "publisher": "Research Institute for Nature and Forest (INBO)",
+  "title": "Oppervlakte-afhankelijke drempelwaardes voor sleutelsoorten in de LSVI",
+  "upload_type": "software",
+  "version": "0.0.0"
+}
