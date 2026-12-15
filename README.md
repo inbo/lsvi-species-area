@@ -46,6 +46,7 @@ Voortbouwend op verkennende analyses rond *species–area* relaties in [inbo/LSV
 
 ```text
 ├── .github/                  # GitHub Actions workflows en templates
+├── inst/                     # Checklist dictionary
 ├── data/                     # Ruwe en verwerkte datasets
 ├── output/                   # Gefitte modelobjecten, figuren en overzichtstabellen
 ├── source/                   # R- en Quarto-scripts voor data exploratie, analyse en rapportage
