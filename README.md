@@ -1,3 +1,4 @@
+
 <!-- badges: start -->
 ![Language: nl-BE](https://img.shields.io/badge/language-nl--BE-c04384)
 [![CC BY 4.0](https://img.shields.io/badge/License-CC_BY_4.0-brightgreen)](https://raw.githubusercontent.com/inbo/citeme/refs/heads/main/inst/licenses/cc_by_4_0.md)
@@ -20,7 +21,7 @@
 [^INBO]: Instituut voor Natuur- en Bosonderzoek (INBO)
 [^pbl]: publisher
 
-**keywords**:  LSVI; sleutelsoorten; species-area relationship; habitatmonitoring
+**keywords**:  LSVI; sleutelsoorten; species-area relatie; habitatmonitoring
 
 <!-- community: inbo -->
 
