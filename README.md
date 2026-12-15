@@ -27,3 +27,33 @@
 <!-- description: start -->
 Methodologische verkenning en reproduceerbare workflow voor het bepalen van oppervlakte-afhankelijke drempelwaardes voor sleutelsoorten in de LSVI.
 <!-- description: end -->
+
+## Achtergrond
+
+Binnen de Lokale Staat van Instandhouding ([LSVI](https://github.com/inbo/LSVI)) wordt de kwaliteit van Natura 2000-habitats op proefvlakniveau beoordeeld aan de hand van indicatoren en referentiewaardes.
+Voor het aantal sleutelsoorten zijn deze referentiewaardes niet gestandaardiseerd voor proefvlakgrootte, terwijl het waargenomen aantal soorten sterk toeneemt met de oppervlakte.
+Wanneer ongewijzigde drempelwaardes worden toegepast op kleinere standaardproefvlakken (zoals 9 m² voor graslanden of 256 m² voor bossen), worden goed ontwikkelde locaties mogelijk onterecht als ongunstig beoordeeld.
+
+## Doelstellingen
+
+Voortbouwend op verkennende analyses rond *species–area* relaties in [inbo/LSVI#238](https://github.com/inbo/LSVI/pull/238) dient deze repository voor:
+
+- **Methodologische verkenning:** Onderzoeken hoe oppervlakte-afhankelijke drempelwaardes betrouwbaar en ecologisch onderbouwd bepaald kunnen worden.
+- **Model- en onzekerheidsanalyse:** Verkennen van de kwantielregressie-aanpak, het effect van verschillende kwantielen en het meenemen van modelonzekerheid bij het afleiden van referentiewaardes.
+- **Reproduceerbaarheid:** Opzetten van een transparante en reproduceerbare workflow, te starten met een pilootverkenning op één habitatsubtype.
+
+## Structuur van de repository
+
+```text
+├── .github/                  # GitHub Actions workflows en templates
+├── data/                     # Ruwe en verwerkte datasets
+├── output/                   # Gefitte modelobjecten, figuren en overzichtstabellen
+├── source/                   # R- en Quarto-scripts voor data exploratie, analyse en rapportage
+├── .gitignore                # Bestanden en mappen genegeerd door Git
+├── checklist.yml             # Configuratie voor inbo/checklist controles
+├── CITATION.cff              # Citatie-informatie voor deze repository
+├── LICENSE.md                # Licentievoorwaarden (CC BY 4.0)
+├── lsvi-species-area.Rproj   # RStudio-projectbestand
+├── organisation.yml          # INBO-organisatiemetadata
+└── README.md                 # Overzicht en documentatie van het project
+```
