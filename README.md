@@ -31,16 +31,13 @@ Methodologische verkenning en reproduceerbare workflow voor het bepalen van oppe
 ## Achtergrond
 
 Binnen de Lokale Staat van Instandhouding ([LSVI](https://github.com/inbo/LSVI)) wordt de kwaliteit van Natura 2000-habitats op proefvlakniveau beoordeeld aan de hand van indicatoren en referentiewaardes.
-Voor het aantal sleutelsoorten zijn deze referentiewaardes niet gestandaardiseerd voor proefvlakgrootte, terwijl het waargenomen aantal soorten sterk toeneemt met de oppervlakte.
+Voor het aantal sleutelsoorten zijn deze referentiewaardes niet gestandaardiseerd voor proefvlakgrootte, terwijl het waargenomen aantal soorten toeneemt met de oppervlakte.
 Wanneer ongewijzigde drempelwaardes worden toegepast op kleinere standaardproefvlakken (zoals 9 m² voor graslanden of 256 m² voor bossen), worden goed ontwikkelde locaties mogelijk onterecht als ongunstig beoordeeld.
 
 ## Doelstellingen
 
-Voortbouwend op verkennende analyses rond *species–area* relaties in [inbo/LSVI#238](https://github.com/inbo/LSVI/pull/238) dient deze repository voor:
-
-- **Methodologische verkenning:** Onderzoeken hoe oppervlakte-afhankelijke drempelwaardes betrouwbaar en ecologisch onderbouwd bepaald kunnen worden.
-- **Model- en onzekerheidsanalyse:** Verkennen van de kwantielregressie-aanpak, het effect van verschillende kwantielen en het meenemen van modelonzekerheid bij het afleiden van referentiewaardes.
-- **Reproduceerbaarheid:** Opzetten van een transparante en reproduceerbare workflow, te starten met een pilootverkenning op één habitatsubtype.
+Voortbouwend op de verkennende implementatie rond *species–area* relaties in [inbo/LSVI#238](https://github.com/inbo/LSVI/pull/238) dient deze repository voor een methodologische verkenning van hoe oppervlakte-afhankelijke drempelwaardes betrouwbaar en ecologisch onderbouwd gebruikt kunnen worden.
+Bovendien beogen we het opzetten van een transparante en reproduceerbare workflow waarbij we de implementatie in het [LSVI](https://github.com/inbo/LSVI) package uittesten.
 
 ## Structuur van de repository
 
