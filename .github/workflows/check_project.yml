@@ -14,8 +14,4 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: "Check package with checklist"
-        uses: inbo/actions/check_pkg@main
-        with:
-          path: "."
-          inbo-branch: devel
+      - uses: inbo/actions/check_pkg@main
