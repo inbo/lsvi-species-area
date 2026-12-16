@@ -9,11 +9,27 @@ format:
     toc: true
     toc-depth: 3
     code-fold: show
+    embed-resources: true
+
 lang: nl
 
 editor_options: 
   chunk_output_type: console
 ---
+
+```{r}
+#| label: setup
+#| message: false
+#| warning: false
+# Load packages
+library(tidyverse)
+library(LSVI)
+library(git2rdata)
+library(brms)
+
+# Globals
+data_path <- here::here("data")
+```
 
 # Doel
 
@@ -63,7 +79,7 @@ Door een specifiek kwantiel ($\tau$, zoals de mediaan $\tau = 0{,}50$ of een hog
 
 We werken deze verkenning in eerste instantie uit voor één piloothabitat (**`6510_hu`** — *soortenrijke glanshavergraslanden*) volgens onderstaande stappen:
 
-1. **Inlezen & verkennen van data en `brms`-output:** We laden het aangeleverde `.Rds`-modelobject en de bijhorende parameters (`intercepts` en `zvalues`), controleren het gebruikte kwantiel en visualiseren de gefitte SAR-curve ten opzichte van de onderliggende observaties.
+1. **Inlezen & verkennen van data en `brms`-output:** We laden het aangeleverde meetnetgegevens en `.Rds`-modelobject en de bijhorende parameters (`intercepts` en `zvalues`), controleren het gebruikte kwantiel en visualiseren de gefitte SAR-curve ten opzichte van de onderliggende observaties.
 
 2. **Repliceren van de puntgebaseerde correctie (`inbo/LSVI#238`):** We passen de bestaande rekenregel toe op `6510_hu` ($A = 9\text{ m}^2$):
 
@@ -78,3 +94,37 @@ $$
    en vergelijken de resulterende LSVI-beoordeling met de ongewijzigde standaardberekening uit het `LSVI`-package.
 
 3. **Doorrekenen van posterior onzekerheid:** In plaats van enkel de puntschatting naar boven af te ronden met `ceiling()`, extraheren we de posterior draws uit het `brms`-model. We evalueren de geloofwaardigheidsintervallen rond de voorspelde drempelwaarde en testen alternatieve beslisregels (zoals afronding via `round()` vs. `ceiling()`, of directe propagatie van de onzekerheid naar de LSVI-status per proefvlak).
+
+# Data inlezen
+
+- Gegevens meetnet habitatkwaliteit voor grasland en moeras habitattypen
+- Vegetatie-opname in 3x3 m plot en structuurvariabelen in cirkelplot met straal 18 m
+
+```{r}
+data_habitat <- read_vc(
+  root = file.path(data_path, "grassland_marsh/input"),
+  file = "data_habitat_gr_bm"
+) %>%
+  # link_mhq is meetpunt id voor mhq (monitoring habitat quality)
+  select(ID, link_mhq, date, Habitattype)
+
+data_soorten_kenm <- read_vc(
+  root = file.path(data_path, "grassland_marsh/input"),
+  file = "data_soorten_kenm_gr_bm"
+)
+data_voorwaarden <- read_vc(
+  root = file.path(data_path, "grassland_marsh/input"),
+  file = "data_voorwaarden_gr_bm"
+)
+```
+
+- Dataset aangepast aan input vereisten voor LSVI-berekening via LSVI-package
+  - `data_habitat`: geeft habitattype aan per meetpunt --> bepaalt welke indicatoren berekend moeten worden, en hoe die gevalueerd worden
+  - `data_soorten_kenm`: soortensamenstelling en bedekking op basis waarvan indicatoren worden berekend (zoals aantal sleutelsoorten)
+  - `data_voorwaarden`: indicatoren die rechtstreeks worden berekend op terrein
+
+```{r}
+glimpse(data_habitat)
+glimpse(data_soorten_kenm)
+glimpse(data_soorten_kenm)
+```
