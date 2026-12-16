@@ -17,4 +17,6 @@ editor_options:
 
 # Doel
 
+Data verkennen voor LSVI berekening en verkenning brms model output z-waardes van Hans.
+
 
