@@ -305,7 +305,7 @@ soortenlijst %>%
   kable()
 ```
 
-## Standaard LSVI-berekening (`berekenLSVIbasis()`)
+## Standaard LSVI-berekening
 
 De functie `berekenLSVIbasis()` berekent de Lokale Staat van Instandhouding op opnameniveau (`ID`) op basis van de aangeleverde habitat-, voorwaarden- en soortengegevens:
 
@@ -323,7 +323,7 @@ lsvi_result <- berekenLSVIbasis(
 )
 ```
 
-### 1. Detailniveau (`Resultaat_detail`)
+### 1. Detailniveau
 
 - Bevat de ruwe resultaten per opname (`ID`) en per individuele voorwaarde binnen elke indicator (hier gefilterd op `"aantal sleutelsoorten"`).
 - Toont voor elk meetpunt de berekende of gemeten `Waarde` tegenover de standaard `Referentiewaarde` uit de LSVI-databank, de resulterende beoordeling (`Status_voorwaarde`) en de herschaalde `Verschilscore`.
@@ -341,7 +341,7 @@ lsvi_result_detail %>%
   kable()
 ```
 
-### 2. Indicatorniveau (`Resultaat_indicator`)
+### 2. Indicatorniveau
 
 - Aggregeert de onderliggende voorwaarden per indicator (`Resultaat_indicator`) voor elke opname (hier gefilterd op `"sleutelsoorten"`).
 - Geeft weer welke specifieke indicatoren al dan niet gunstig scoren (`Status_indicator`), wat helpt om te zien welke indicator het eindoordeel doet kantelen.
@@ -360,7 +360,7 @@ lsvi_result_indicator %>%
 
 Er is binnen de indicator "sleutelsoorten" slechts 1 voorwaarde, dus dit verschilt niet met detailniveau.
 
-### 3. Criteriumniveau (`Resultaat_criterium`)
+### 3. Criteriumniveau
 
 - Aggregeert de onderliggende voorwaarden per overkoepelend criterium (`Resultaat_criterium`) voor elke opname (hier gefilterd op `"Vegetatie"` (bevat criterium sleutelsoorten)).
 - Aggregatie via minimum van scores (`min`) of harmonisch gemiddelde (`harm`).
@@ -378,7 +378,7 @@ lsvi_result_criterium %>%
   kable()
 ```
 
-### 4. Globaal niveau (`Resultaat_globaal`)
+### 4. Globaal niveau
 
 - Combineert alle indicatoren per meetpunt (`ID`) tot één globaal eindoordeel (`Status`: `TRUE` = gunstig, `FALSE` = ongunstig) volgens de standaard `1-out-all-out`-aggregatiemethode (gunstig enkel wanneer alle indicatoren gunstig zijn).
 - Bevat daarnaast de drie globale biotische indices (`Index_min_min`, `Index_min_harm`, `Index_harm_harm`) tussen $-1$ en $+1$, waarbij de naamgeving aangeeft of op criterium- en globaal niveau telkens het minimum (`min`) of het harmonisch gemiddelde (`harm`) werd gebruikt.
@@ -393,7 +393,7 @@ lsvi_result_globaal %>%
   )
 ```
 
-### 5. Aggregatie op habitatniveau (verkennend)
+### 5. Aggregatie op habitatniveau
 
 - `berekenLSVIbasis()` berekent de LSVI per individueel meetpunt (`ID`). Om het effect van een aangepaste drempelwaarde op het niveau van het volledige habitattype te evalueren, aggregeren we `Resultaat_globaal` over alle opnames van het habitattype heen.
 - We berekenen zowel het aandeel gunstige opnames (`prop_favorable`, waarvoor in de Habitatrichtlijnrapportage doorgaans 75% als drempel geldt) als de gemiddelde globale biotische indices (`Index_min_min`, `Index_min_harm` en `Index_harm_harm`).
