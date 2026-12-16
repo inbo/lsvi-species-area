@@ -226,7 +226,7 @@ ggplot() +
   * `summarize_draws()` vat deze posterior verdeling samen (o.a. gemiddelde, mediaan en 90%-geloofwaardigheidsinterval `q5`–`q95`) zodat de onzekerheid rond de nieuwe drempelwaarde zichtbaar wordt
 
 ```{r}
-# Generate posterior predictions on the original species count scale (exp-transformed)
+# Generate posterior predictions on the original species count scale
 # for a standard 3x3 m vegetation plot (9 m²)
 nd <- data.frame(
   plot_type = "Vegetation plot (3x3 m)",

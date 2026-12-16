@@ -1,3 +1,4 @@
+3x3
 BY
 Bosonderzoek
 Calster
@@ -12,7 +13,10 @@ habitatsubtype
 holder
 inbo
 intercept
+kwantielcurve
 kwantielregressie
+meetnetgegevens
+moerashabitattypen
 nl
 person
 posterior
@@ -26,4 +30,6 @@ relationship
 relationships
 repository
 request
+teruggetransformeerd
+trainingsdataset
 version
