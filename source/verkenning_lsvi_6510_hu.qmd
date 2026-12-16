@@ -25,7 +25,13 @@ editor_options:
 library(tidyverse)
 library(LSVI)
 library(git2rdata)
+
+# Work with Bayesian model output
 library(brms)
+library(posterior)
+
+library(INBOtheme)      # INBO corporate styling, palettes, and ggplot themes
+theme_set(theme_inbo(base_size = 12, transparent = TRUE))
 
 # Globals
 data_path <- here::here("data")
@@ -95,10 +101,14 @@ $$
 
 3. **Doorrekenen van posterior onzekerheid:** In plaats van enkel de puntschatting naar boven af te ronden met `ceiling()`, extraheren we de posterior draws uit het `brms`-model. We evalueren de geloofwaardigheidsintervallen rond de voorspelde drempelwaarde en testen alternatieve beslisregels (zoals afronding via `round()` vs. `ceiling()`, of directe propagatie van de onzekerheid naar de LSVI-status per proefvlak).
 
+Hier is de volledige sectie **Data inlezen**, waarbij het tweede deel (de `brms`-output en verkennende chunks) in exact dezelfde beknopte, gestructureerde stijl met bullets is uitgewerkt als het eerste deel voor de vegetatiedata. *(In het eerste blok heb ik meteen ook de dubbele `glimpse(data_soorten_kenm)` aangepast naar `glimpse(data_voorwaarden)`.)*
+
 # Data inlezen
 
-- Gegevens meetnet habitatkwaliteit voor grasland en moeras habitattypen
-- Vegetatie-opname in 3x3 m plot en structuurvariabelen in cirkelplot met straal 18 m
+## Vegetatiedata (meetnet habitatkwaliteit)
+
+- Gegevens meetnet habitatkwaliteit voor grasland- en moerashabitattypen
+- Vegetatie-opname in 3x3 m plot ($9\text{ m}^2$) en structuurvariabelen in cirkelplot met straal 18 m ($\approx 1018\text{ m}^2$)
 
 ```{r}
 data_habitat <- read_vc(
@@ -116,15 +126,119 @@ data_voorwaarden <- read_vc(
   root = file.path(data_path, "grassland_marsh/input"),
   file = "data_voorwaarden_gr_bm"
 )
+
 ```
 
-- Dataset aangepast aan input vereisten voor LSVI-berekening via LSVI-package
-  - `data_habitat`: geeft habitattype aan per meetpunt --> bepaalt welke indicatoren berekend moeten worden, en hoe die gevalueerd worden
-  - `data_soorten_kenm`: soortensamenstelling en bedekking op basis waarvan indicatoren worden berekend (zoals aantal sleutelsoorten)
-  - `data_voorwaarden`: indicatoren die rechtstreeks worden berekend op terrein
+* Dataset aangepast aan inputvereisten voor LSVI-berekening via `LSVI`-package:
+  * `data_habitat`: geeft habitattype aan per meetpunt $\rightarrow$ bepaalt welke indicatoren berekend moeten worden en hoe die geëvalueerd worden
+  * `data_soorten_kenm`: soortensamenstelling en bedekking op basis waarvan indicatoren worden berekend (zoals aantal sleutelsoorten)
+  * `data_voorwaarden`: indicatoren die rechtstreeks worden ingeschat of opgemeten op terrein
 
 ```{r}
 glimpse(data_habitat)
 glimpse(data_soorten_kenm)
-glimpse(data_soorten_kenm)
+glimpse(data_voorwaarden)
+
+```
+
+## Modelobject `brms` (kwantielregressie `6510_hu`)
+
+* Voorbeeldobject met gefitte `brms`-kwantielregressie voor habitatsubtype `6510_hu` (aangeleverd door Hans Van Calster)
+* Opnames zonder sleutelsoorten ($S = 0$) zijn vooraf uit de trainingsdataset verwijderd vanwege de log-transformatie ($\log(S)$)
+
+```{r}
+# Get brms model object
+kr6510_hu <- readRDS(
+  file.path(data_path, "brms", "kwantregr_resultaten_6510_hu.rds")
+)
+brm6510_hu <- kr6510_hu$model[[1]]
+summary(brm6510_hu)
+```
+
+* Visualisatie van de gefitte *species–area* relatie op de oorspronkelijke schaal ($S$, aantal sleutelsoorten):
+  * De modelvoorspellingen (`conditional_effects()`) en de ruwe observaties uit de trainingsdataset worden via `exp()` teruggetransformeerd van log-schaal naar aantallen sleutelsoorten
+  * De volle lijn en grijze band tonen respectievelijk de geschatte kwantielcurve en het 95%-geloofwaardigheidsinterval; de rode punten zijn de onderliggende opnames
+  * De verticale stippellijn duidt de standaard proefvlakgrootte voor graslanden aan ($3 \times 3\text{ m} = 9\text{ m}^2$)
+
+```{r}
+#| message: false
+# Extract conditional effects and back-transform to original count scale
+ce_df <- conditional_effects(brm6510_hu)[[1]] |>
+  dplyr::mutate(
+    estimate_orig = exp(estimate__),
+    lower_orig = exp(lower__),
+    upper_orig = exp(upper__)
+  )
+
+# Extract raw observations from model object and back-transform response
+obs_df <- brm6510_hu$data |>
+  dplyr::mutate(
+    oppervlakte = .data[[all.vars(formula(brm6510_hu)$formula)[2]]],
+    soorten_orig = exp(.data[[all.vars(formula(brm6510_hu)$formula)[1]]])
+  )
+
+# Plot species-area relationship on the original species count scale
+ggplot() +
+  geom_point(
+    data = obs_df,
+    aes(x = oppervlakte, y = soorten_orig),
+    alpha = 0.4,
+    size = 2,
+    colour = "firebrick"
+  ) +
+  geom_ribbon(
+    data = ce_df,
+    aes(x = oppervlakte, ymin = lower_orig, ymax = upper_orig),
+    alpha = 0.2
+  ) +
+  geom_line(
+    data = ce_df,
+    aes(x = oppervlakte, y = estimate_orig),
+    linewidth = 1.2
+  ) +
+  # Highlight standard plot size: 3x3 m (9 m²)
+  geom_vline(
+    xintercept = 3 * 3,
+    linetype = "dashed",
+    colour = "#555555",
+    linewidth = 0.9
+  ) +
+  scale_x_log10(
+    breaks = c(1, 9, 25, 100, 256, 1000)
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, 100, 2)
+  ) +
+  labs(
+    title = "Species–area relatie voor sleutelsoorten (6510_hu)",
+    x = expression("Oppervlakte (" * m^2 * ", log-schaal)"),
+    y = "Aantal sleutelsoorten"
+  )
+
+```
+
+* Voorspelling voor een standaard vegetatieproefvlak van $3 \times 3\text{ m}$ ($9\text{ m}^2$):
+  * `posterior_epred()` berekent de posterior distributie van het verwachte aantal sleutelsoorten bij $9\text{ m}^2$, waarna `exp()` de waarden terugzet naar de oorspronkelijke schaal
+  * `summarize_draws()` vat deze posterior verdeling samen (o.a. gemiddelde, mediaan en 90%-geloofwaardigheidsinterval `q5`–`q95`) zodat de onzekerheid rond de nieuwe drempelwaarde zichtbaar wordt
+
+```{r}
+# Generate posterior predictions on the original species count scale (exp-transformed)
+# for a standard 3x3 m vegetation plot (9 m²)
+nd <- data.frame(
+  plot_type = "Vegetation plot (3x3 m)",
+  oppervlakte = 3 * 3
+)
+
+# Extract posterior draws on the original species count scale
+epred_9m2 <- brms::posterior_epred(
+  object = brm6510_hu,
+  newdata = nd
+) |>
+  exp()
+
+# Summarize posterior distribution of the expected number of key species at 9 m²
+summary_9m2 <- posterior::summarize_draws(epred_9m2)[-1] |>
+  dplyr::bind_cols(nd) |>
+  dplyr::relocate(plot_type, oppervlakte)
+summary_9m2
 ```
