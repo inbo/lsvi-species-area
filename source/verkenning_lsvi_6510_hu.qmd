@@ -33,7 +33,10 @@ library(brms)
 library(posterior)
 
 library(INBOtheme)      # INBO corporate styling, palettes, and ggplot themes
+
+# Settings
 theme_set(theme_inbo(base_size = 12, transparent = TRUE))
+conflicted::conflicts_prefer(dplyr::filter)
 
 # Globals
 data_path <- here::here("data")
@@ -245,4 +248,78 @@ summary_9m2 <- posterior::summarize_draws(epred_9m2)[-1] |>
   dplyr::bind_cols(nd) |>
   dplyr::relocate(plot_type, oppervlakte)
 kable(summary_9m2, digits = 3)
+```
+
+# LSVI berekening
+
+De LSVI-berekeningen nemen heel wat tijd in beslag.
+We selecteren habitattype `6510_hu` en nemen een subset uit de dataset (5 proefvlakken).
+
+```{r}
+select_habitattype <- "6510_hu"
+
+data_habitat_subset <- data_habitat %>%
+  filter(Habitattype == select_habitattype) %>%
+  head(5)
+data_soorten_kenm_subset <- data_soorten_kenm %>%
+  semi_join(data_habitat_subset, by = "ID")
+data_voorwaarden_subset <- data_voorwaarden %>%
+  semi_join(data_habitat_subset, by = "ID")
+```
+
+We maken een overzicht van de LSVI indicatoren voor `6510_hu`.
+
+```{r}
+# Connect with LSVI database
+maakConnectiePool()
+
+overzicht_lsvi <- geefInvoervereisten(
+  Kwaliteitsniveau = 1,
+  Habitattype = select_habitattype,
+  Versie = "Versie 3"
+)
+```
+
+```{r}
+overzicht_lsvi %>%
+  distinct(
+    Indicator, Voorwaarde, Referentiewaarde, Beoordeling
+  ) %>%
+  arrange(Indicator) %>%
+  kable()
+```
+
+De referentiewaarde voor aantal sleutelsoorten in `6510_hu` ligt op `r unique(subset(overzicht_lsvi, Voorwaarde == "aantal sleutelsoorten")$Referentiewaarde)`.
+Het gaat om de volgende soorten:
+
+```{r}
+soortenlijst <- geefSoortenlijst(Habitattype =  select_habitattype) %>%
+  filter(Versie == "Versie 3") # Altijd versie 3 gebruiken
+
+soortenlijst %>%
+  filter(Omschrijving == "sleutelsoorten") %>%
+  select(Habitatsubtype, Omschrijving, NedNaam, WetNaam) %>%
+  arrange(NedNaam) %>%
+  kable()
+```
+
+```{r}
+lsvi_result <- berekenLSVIbasis(
+  Versie = "Versie 3",
+  Kwaliteitsniveau = 1,
+  Data_habitat = data_habitat_subset,
+  Data_voorwaarden = data_voorwaarden_subset,
+  Data_soortenKenmerken = data_soorten_kenm_subset
+)
+```
+
+```{r}
+lsvi_result_detail <- lsvi_result$Resultaat_detail
+
+lsvi_result_detail %>%
+  select(
+    ID, Habitattype, Indicator, Voorwaarde, Waarde, Referentiewaarde,
+    Status_voorwaarde, Verschilscore
+  ) %>%
+  datatable(rownames = FALSE, filter = "top")
 ```
