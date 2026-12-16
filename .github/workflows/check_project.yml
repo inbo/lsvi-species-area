@@ -18,12 +18,4 @@ jobs:
         uses: inbo/actions/check_pkg@main
         with:
           path: "."
-          extra_repositories: |
-            https://cranhaven.r-universe.dev
-            https://inbo.r-universe.dev
-          extra-packages: |
-            inbo/INBOtheme
-          cmd: |
-            sudo apt-get install -y libsodium-dev
-            Rscript -e 'pak::pkg_install("jeroen/sodium")'
           inbo-branch: devel
