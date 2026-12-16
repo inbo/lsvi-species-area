@@ -1,15 +1,15 @@
 ---
-title: "Verkenning LSVI 6510_hu"
+title: "Verkenning oppervlakte-afhankelijke drempelwaardes voor sleutelsoorten in de LSVI"
+subtitle: "Pilootanalyse voor habitatsubtype 6510_hu"
 author: "Ward Langeraert"
-date: today
+date: last-modified
 
 format:
   html:
     toc: true
     toc-depth: 3
-    toc-location: right
-    code-fold: true
-    embed-resources: true
+    code-fold: show
+lang: nl
 
 editor_options: 
   chunk_output_type: console
@@ -17,6 +17,64 @@ editor_options:
 
 # Doel
 
-Data verkennen voor LSVI berekening en verkenning brms model output z-waardes van Hans.
+In dit verkennende document onderzoeken we hoe de referentiewaarde voor de indicator **aantal sleutelsoorten** binnen de Lokale Staat van Instandhouding ([LSVI](https://github.com/inbo/LSVI)) gecorrigeerd kan worden voor de oppervlakte van het proefvlak.
 
+Concreet kent deze verkenning drie doelstellingen:
 
+1. **Dataverkenning en modelinspectie:** De beschikbare data en het verkennende `brms`-model (voorgesteld door Hans Van Calster voor piloothabitat `6510_hu`) inlezen, inspecteren en ecologisch interpreteren.
+2. **Testen van de huidige LSVI-implementatie:** De standaard LSVI-berekening vergelijken met de voorlopige oppervlakte-gecorrigeerde implementatie uit *pull request* [inbo/LSVI#238](https://github.com/inbo/LSVI/pull/238).
+3. **Verkennen van modelonzekerheid:** Nagaan hoe we de volledige posterior distributie uit het `brms`-model (in plaats van enkel een puntschatting met `ceiling()`-afronding) kunnen meenemen bij het afleiden van nieuwe drempelwaardes en de bijhorende LSVI-beoordeling.
+
+# Methodiek
+
+## Context: oppervlakte-afhankelijkheid in de LSVI
+
+Binnen de LSVI wordt de habitatkwaliteit op proefvlakniveau beoordeeld aan de hand van habitatspecifieke indicatoren, voorwaarden en referentiewaardes (zoals een minimumaantal sleutelsoorten).
+De oorspronkelijke referentiewaardes voor sleutelsoorten zijn opgesteld zonder strikte standaardisatie van de proefvlakgrootte.
+In het veld worden opnames echter uitgevoerd op vaste, relatief kleine standaardoppervlaktes: doorgaans $9\text{ m}^2$ ($3 \times 3\text{ m}$) voor niet-boshabitats zoals graslanden, en $256\text{ m}^2$ ($16 \times 16\text{ m}$) voor boshabitats.
+
+Omdat het waargenomen aantal soorten niet-lineair toeneemt met de oppervlakte, past op een klein standaardproefvlak maar een fractie van de totale soortenpool van een goed ontwikkeld perceel.
+Het toepassen van ongewijzigde referentiewaardes leidt daardoor tot een onderschatting van de habitatkwaliteit.
+Een oppervlakte-afhankelijke drempelwaarde is dan ook geen versoepeling van de kwaliteitsdoelen, maar een schaalcorrectie om de beoordeling op proefvlakniveau zuiver te maken.
+
+## Modellering via *species–area relationships* (SAR)
+
+Om de drempelwaarde te vertalen naar een specifieke proefvlakoppervlakte ($A$), wordt per habitatsubtype een *species–area relationship* (SAR) geschat volgens de klassieke machtsfunctie:
+
+<!-- spell-check: ignore:start -->
+
+$$
+S = cA^z \implies \log(S) = \log(c) + z\log(A)
+$$
+
+<!-- spell-check: ignore:end -->
+
+waarbij:
+
+- $S$ het aantal waargenomen sleutelsoorten is;
+- $A$ de oppervlakte van het proefvlak ($\text{m}^2$);
+- $\log(c)$ het intercept (het verwachte aantal soorten op log-schaal bij een eenheidsoppervlakte van $1\text{ m}^2$);
+- $z$ de helling is die aangeeft hoe sterk het aantal soorten toeneemt met de oppervlakte.
+
+In de voorlopige aanpak worden deze parameters per habitatsubtype geschat met Bayesiaanse kwantielregressie (`brms`) op een referentiedataset.
+Door een specifiek kwantiel ($\tau$, zoals de mediaan $\tau = 0{,}50$ of een hoger referentiekwantiel) te modelleren, geeft de curve weer welk aantal sleutelsoorten bij een gegeven oppervlakte $A$ als referentie geldt.
+
+## Stappenplan in deze verkenning
+
+We werken deze verkenning in eerste instantie uit voor één piloothabitat (**`6510_hu`** — *soortenrijke glanshavergraslanden*) volgens onderstaande stappen:
+
+1. **Inlezen & verkennen van data en `brms`-output:** We laden het aangeleverde `.Rds`-modelobject en de bijhorende parameters (`intercepts` en `zvalues`), controleren het gebruikte kwantiel en visualiseren de gefitte SAR-curve ten opzichte van de onderliggende observaties.
+
+2. **Repliceren van de puntgebaseerde correctie (`inbo/LSVI#238`):** We passen de bestaande rekenregel toe op `6510_hu` ($A = 9\text{ m}^2$):
+
+<!-- spell-check: ignore:start -->
+
+$$
+\text{Referentiewaarde}_{\text{corr}} = \min\Big(\lceil \exp(\log(c) + z \cdot \log(A)) \rceil,\; \text{Referentiewaarde}_{\text{orig}}\Big)
+$$
+
+<!-- spell-check: ignore:end -->
+
+   en vergelijken de resulterende LSVI-beoordeling met de ongewijzigde standaardberekening uit het `LSVI`-package.
+
+3. **Doorrekenen van posterior onzekerheid:** In plaats van enkel de puntschatting naar boven af te ronden met `ceiling()`, extraheren we de posterior draws uit het `brms`-model. We evalueren de geloofwaardigheidsintervallen rond de voorspelde drempelwaarde en testen alternatieve beslisregels (zoals afronding via `round()` vs. `ceiling()`, of directe propagatie van de onzekerheid naar de LSVI-status per proefvlak).
