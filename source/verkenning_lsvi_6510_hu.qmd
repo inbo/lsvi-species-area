@@ -1,0 +1,441 @@
+---
+title: "Verkenning oppervlakte-afhankelijke drempelwaardes voor sleutelsoorten in de LSVI"
+subtitle: "Pilootanalyse voor habitatsubtype 6510_hu"
+author: "Ward Langeraert"
+date: last-modified
+
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-fold: show
+    embed-resources: true
+
+lang: nl
+
+editor_options: 
+  chunk_output_type: console
+---
+
+```{r}
+#| code-fold: true
+#| label: setup
+#| message: false
+#| warning: false
+# Load packages
+library(tidyverse)
+library(knitr)
+library(LSVI)
+library(git2rdata)
+
+# Work with Bayesian model output
+library(brms)
+library(posterior)
+
+library(INBOtheme)      # INBO corporate styling, palettes, and ggplot themes
+
+# Settings
+theme_set(theme_inbo(base_size = 12, transparent = TRUE))
+conflicted::conflicts_prefer(dplyr::filter)
+
+# Globals
+data_path <- here::here("data")
+```
+
+# Doel
+
+In dit verkennende document onderzoeken we hoe de referentiewaarde voor de indicator **aantal sleutelsoorten** binnen de Lokale Staat van Instandhouding ([LSVI](https://github.com/inbo/LSVI)) gecorrigeerd kan worden voor de oppervlakte van het proefvlak.
+
+Concreet kent deze verkenning drie doelstellingen:
+
+1. **Dataverkenning en modelinspectie:** De beschikbare data en het verkennende `brms`-model (voorgesteld door Hans Van Calster voor piloothabitat `6510_hu`) inlezen, inspecteren en ecologisch interpreteren.
+2. **Testen van de huidige LSVI-implementatie:** De standaard LSVI-berekening vergelijken met de voorlopige oppervlakte-gecorrigeerde implementatie uit *pull request* [inbo/LSVI#238](https://github.com/inbo/LSVI/pull/238).
+3. **Verkennen van modelonzekerheid:** Nagaan hoe we de volledige posterior distributie uit het `brms`-model (in plaats van enkel een puntschatting met `ceiling()`-afronding) kunnen meenemen bij het afleiden van nieuwe drempelwaardes en de bijhorende LSVI-beoordeling.
+
+# Methodiek
+
+## Context: oppervlakte-afhankelijkheid in de LSVI
+
+Binnen de LSVI wordt de habitatkwaliteit op proefvlakniveau beoordeeld aan de hand van habitatspecifieke indicatoren, voorwaarden en referentiewaardes (zoals een minimumaantal sleutelsoorten).
+De oorspronkelijke referentiewaardes voor sleutelsoorten zijn opgesteld zonder strikte standaardisatie van de proefvlakgrootte.
+In het veld worden opnames echter uitgevoerd op vaste, relatief kleine standaardoppervlaktes: doorgaans $9\text{ m}^2$ ($3 \times 3\text{ m}$) voor niet-boshabitats zoals graslanden, en $256\text{ m}^2$ ($16 \times 16\text{ m}$) voor boshabitats.
+
+Omdat het waargenomen aantal soorten niet-lineair toeneemt met de oppervlakte, past op een klein standaardproefvlak maar een fractie van de totale soortenpool van een goed ontwikkeld perceel.
+Het toepassen van ongewijzigde referentiewaardes leidt daardoor tot een onderschatting van de habitatkwaliteit.
+Een oppervlakte-afhankelijke drempelwaarde is dan ook geen versoepeling van de kwaliteitsdoelen, maar een schaalcorrectie om de beoordeling op proefvlakniveau zuiver te maken.
+
+## Modellering via *species–area relationships* (SAR)
+
+Om de drempelwaarde te vertalen naar een specifieke proefvlakoppervlakte ($A$), wordt per habitatsubtype een *species–area relationship* (SAR) geschat volgens de klassieke machtsfunctie:
+
+<!-- spell-check: ignore:start -->
+
+$$
+S = cA^z \implies \log(S) = \log(c) + z\log(A)
+$$
+
+<!-- spell-check: ignore:end -->
+
+waarbij:
+
+- $S$ het aantal waargenomen sleutelsoorten is;
+- $A$ de oppervlakte van het proefvlak ($\text{m}^2$);
+- $\log(c)$ het intercept (het verwachte aantal soorten op log-schaal bij een eenheidsoppervlakte van $1\text{ m}^2$);
+- $z$ de helling is die aangeeft hoe sterk het aantal soorten toeneemt met de oppervlakte.
+
+In de voorlopige aanpak worden deze parameters per habitatsubtype geschat met Bayesiaanse kwantielregressie (`brms`) op een referentiedataset.
+Door een specifiek kwantiel ($\tau$, zoals de mediaan $\tau = 0{,}50$ of een hoger referentiekwantiel) te modelleren, geeft de curve weer welk aantal sleutelsoorten bij een gegeven oppervlakte $A$ als referentie geldt.
+
+## Stappenplan in deze verkenning
+
+We werken deze verkenning in eerste instantie uit voor één piloothabitat (**`6510_hu`** — *soortenrijke glanshavergraslanden*) volgens onderstaande stappen:
+
+1. **Inlezen & verkennen van data en `brms`-output:** We laden het aangeleverde meetnetgegevens en `.Rds`-modelobject en de bijhorende parameters (`intercepts` en `zvalues`), controleren het gebruikte kwantiel en visualiseren de gefitte SAR-curve ten opzichte van de onderliggende observaties.
+
+2. **Repliceren van de puntgebaseerde correctie (`inbo/LSVI#238`):** We passen de bestaande rekenregel toe op `6510_hu` ($A = 9\text{ m}^2$):
+
+<!-- spell-check: ignore:start -->
+
+$$
+\text{Referentiewaarde}_{\text{corr}} = \min\Big(\lceil \exp(\log(c) + z \cdot \log(A)) \rceil,\; \text{Referentiewaarde}_{\text{orig}}\Big)
+$$
+
+<!-- spell-check: ignore:end -->
+
+   en vergelijken de resulterende LSVI-beoordeling met de ongewijzigde standaardberekening uit het `LSVI`-package.
+
+3. **Doorrekenen van posterior onzekerheid:** In plaats van enkel de puntschatting naar boven af te ronden met `ceiling()`, extraheren we de posterior draws uit het `brms`-model. We evalueren de geloofwaardigheidsintervallen rond de voorspelde drempelwaarde en testen alternatieve beslisregels (zoals afronding via `round()` vs. `ceiling()`, of directe propagatie van de onzekerheid naar de LSVI-status per proefvlak).
+
+# Data inlezen
+
+## Vegetatiedata (meetnet habitatkwaliteit)
+
+- Gegevens meetnet habitatkwaliteit voor grasland- en moerashabitattypen
+- Vegetatie-opname in 3x3 m plot ($9\text{ m}^2$) en structuurvariabelen in cirkelplot met straal 18 m ($\approx 1018\text{ m}^2$)
+
+```{r}
+#| code-fold: true
+data_habitat <- read_vc(
+  root = file.path(data_path, "grassland_marsh/input"),
+  file = "data_habitat_gr_bm"
+) %>%
+  # link_mhq is meetpunt id voor mhq (monitoring habitat quality)
+  select(ID, link_mhq, date, Habitattype)
+
+data_soorten_kenm <- read_vc(
+  root = file.path(data_path, "grassland_marsh/input"),
+  file = "data_soorten_kenm_gr_bm"
+)
+data_voorwaarden <- read_vc(
+  root = file.path(data_path, "grassland_marsh/input"),
+  file = "data_voorwaarden_gr_bm"
+)
+
+```
+
+Dataset aangepast aan inputvereisten voor LSVI-berekening via `LSVI`-package:
+  - `data_habitat`: geeft habitattype aan per meetpunt $\rightarrow$ bepaalt welke indicatoren berekend moeten worden en hoe die geëvalueerd worden
+  - `data_soorten_kenm`: soortensamenstelling en bedekking op basis waarvan indicatoren worden berekend (zoals aantal sleutelsoorten)
+  - `data_voorwaarden`: indicatoren die rechtstreeks worden ingeschat of opgemeten op terrein
+
+```{r}
+glimpse(data_habitat)
+glimpse(data_soorten_kenm)
+glimpse(data_voorwaarden)
+```
+
+## Modelobject `brms` (kwantielregressie `6510_hu`)
+
+Voorbeeldobject met gefitte `brms`-kwantielregressie voor habitatsubtype `6510_hu` (aangeleverd door Hans Van Calster)
+Opnames zonder sleutelsoorten ($S = 0$) zijn vooraf uit de trainingsdataset verwijderd vanwege de log-transformatie ($\log(S)$)
+
+```{r}
+# Get brms model object
+kr6510_hu <- readRDS(
+  file.path(data_path, "brms", "kwantregr_resultaten_6510_hu.rds")
+)
+brm6510_hu <- kr6510_hu$model[[1]]
+
+summary(brm6510_hu)
+```
+
+Visualisatie van de gefitte *species–area* relatie op de oorspronkelijke schaal ($S$, aantal sleutelsoorten):
+  - De modelvoorspellingen (`conditional_effects()`) en de ruwe observaties uit de trainingsdataset worden via `exp()` teruggetransformeerd van log-schaal naar aantallen sleutelsoorten
+  - De volle lijn en grijze band tonen respectievelijk de geschatte kwantielcurve en het 95%-geloofwaardigheidsinterval; de rode punten zijn de onderliggende opnames
+  - De verticale stippellijn duidt de standaard proefvlakgrootte voor graslanden aan ($3 \times 3\text{ m} = 9\text{ m}^2$)
+
+```{r}
+# Extract conditional effects and back-transform to original count scale
+ce_df <- conditional_effects(brm6510_hu)[[1]] |>
+  dplyr::mutate(
+    estimate_orig = exp(estimate__),
+    lower_orig = exp(lower__),
+    upper_orig = exp(upper__)
+  )
+
+# Extract raw observations from model object and back-transform response
+obs_df <- brm6510_hu$data |>
+  dplyr::mutate(
+    oppervlakte = .data[[all.vars(formula(brm6510_hu)$formula)[2]]],
+    soorten_orig = exp(.data[[all.vars(formula(brm6510_hu)$formula)[1]]])
+  )
+```
+
+```{r}
+#| code-fold: true
+#| message: false
+# Plot species-area relationship on the original species count scale
+ggplot() +
+  geom_point(
+    data = obs_df,
+    aes(x = oppervlakte, y = soorten_orig),
+    alpha = 0.4,
+    size = 2,
+    colour = "firebrick"
+  ) +
+  geom_ribbon(
+    data = ce_df,
+    aes(x = oppervlakte, ymin = lower_orig, ymax = upper_orig),
+    alpha = 0.2
+  ) +
+  geom_line(
+    data = ce_df,
+    aes(x = oppervlakte, y = estimate_orig),
+    linewidth = 1.2
+  ) +
+  # Highlight standard plot size: 3x3 m (9 m²)
+  geom_vline(
+    xintercept = 3 * 3,
+    linetype = "dashed",
+    colour = "#555555",
+    linewidth = 0.9
+  ) +
+  scale_x_log10(
+    breaks = c(1, 9, 25, 100, 256, 1000)
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, 100, 2)
+  ) +
+  labs(
+    title = "Species–area relatie voor sleutelsoorten (6510_hu)",
+    x = expression("Oppervlakte (" * m^2 * ", log-schaal)"),
+    y = "Aantal sleutelsoorten"
+  )
+
+```
+
+Voorspelling voor een standaard vegetatieproefvlak van $3 \times 3\text{ m}$ ($9\text{ m}^2$):
+  - `posterior_epred()` berekent de posterior distributie van het verwachte aantal sleutelsoorten bij $9\text{ m}^2$, waarna `exp()` de waarden terugzet naar de oorspronkelijke schaal
+  - `summarize_draws()` vat deze posterior verdeling samen (o.a. gemiddelde, mediaan en 90%-geloofwaardigheidsinterval `q5`–`q95`) zodat de onzekerheid rond de nieuwe drempelwaarde zichtbaar wordt
+
+```{r}
+# Generate posterior predictions on the original species count scale
+# for a standard 3x3 m vegetation plot (9 m²)
+nd <- data.frame(
+  plot_type = "Vegetation plot (3x3 m)",
+  oppervlakte = 3 * 3
+)
+
+# Extract posterior draws on the original species count scale
+epred_9m2 <- brms::posterior_epred(
+  object = brm6510_hu,
+  newdata = nd
+) |>
+  exp()
+
+# Summarize posterior distribution of the expected number of key species at 9 m²
+summary_9m2 <- posterior::summarize_draws(epred_9m2)[-1] |>
+  dplyr::bind_cols(nd) |>
+  dplyr::relocate(plot_type, oppervlakte)
+kable(summary_9m2, digits = 3)
+```
+
+# LSVI berekening
+
+## Verkenning indicatoren
+
+De LSVI-berekeningen nemen heel wat tijd in beslag.
+We selecteren habitattype `6510_hu` en nemen een subset uit de dataset (5 proefvlakken).
+
+```{r}
+select_habitattype <- "6510_hu"
+
+data_habitat_subset <- data_habitat %>%
+  filter(Habitattype == select_habitattype) %>%
+  head(5)
+data_soorten_kenm_subset <- data_soorten_kenm %>%
+  semi_join(data_habitat_subset, by = "ID")
+data_voorwaarden_subset <- data_voorwaarden %>%
+  semi_join(data_habitat_subset, by = "ID")
+```
+
+We maken een overzicht van de LSVI indicatoren voor `6510_hu`.
+
+```{r}
+# Connect with LSVI database
+maakConnectiePool()
+
+overzicht_lsvi <- geefInvoervereisten(
+  Kwaliteitsniveau = 1,
+  Habitattype = select_habitattype,
+  Versie = "Versie 3"
+)
+```
+
+```{r}
+overzicht_lsvi %>%
+  distinct(
+    Indicator, Voorwaarde, Referentiewaarde, Beoordeling
+  ) %>%
+  arrange(Indicator) %>%
+  kable()
+```
+
+De referentiewaarde voor aantal sleutelsoorten in `6510_hu` ligt op `r unique(subset(overzicht_lsvi, Voorwaarde == "aantal sleutelsoorten")$Referentiewaarde)`.
+Het gaat om de volgende soorten:
+
+```{r}
+soortenlijst <- geefSoortenlijst(Habitattype =  select_habitattype) %>%
+  filter(Versie == "Versie 3") # Altijd versie 3 gebruiken
+
+soortenlijst %>%
+  filter(Omschrijving == "sleutelsoorten") %>%
+  select(Habitatsubtype, Omschrijving, NedNaam, WetNaam) %>%
+  arrange(NedNaam) %>%
+  kable()
+```
+
+## Standaard LSVI-berekening
+
+De functie `berekenLSVIbasis()` berekent de Lokale Staat van Instandhouding op opnameniveau (`ID`) op basis van de aangeleverde habitat-, voorwaarden- en soortengegevens:
+
+- **`Versie = "Versie 3"` & `Kwaliteitsniveau = 1`:** Evalueert de indicatoren volgens de meest recente LSVI-versie voor het onderscheid tussen *gunstig* (`TRUE`) en *ongunstig* (`FALSE`).
+- **Uitvoerstructuur:** Geeft een lijst met vier tabellen terug, gaande van de globale beoordeling per opname tot de resultaten per criterium, per indicator en op het meest gedetailleerde voorwaardeniveau.
+- **Beoordeling & verschilscore:** Per voorwaarde toetst de functie de geobserveerde `Waarde` aan de `Referentiewaarde` (`Status_voorwaarde`) en berekent ze een herschaalde `Verschilscore` tussen $-1$ (ongunstig) en $+1$ (gunstig).
+
+```{r}
+lsvi_result <- berekenLSVIbasis(
+  Versie = "Versie 3",
+  Kwaliteitsniveau = 1,
+  Data_habitat = data_habitat_subset,
+  Data_voorwaarden = data_voorwaarden_subset,
+  Data_soortenKenmerken = data_soorten_kenm_subset
+)
+```
+
+### 1. Detailniveau
+
+- Bevat de ruwe resultaten per opname (`ID`) en per individuele voorwaarde binnen elke indicator (hier gefilterd op `"aantal sleutelsoorten"`).
+- Toont voor elk meetpunt de berekende of gemeten `Waarde` tegenover de standaard `Referentiewaarde` uit de LSVI-databank, de resulterende beoordeling (`Status_voorwaarde`) en de herschaalde `Verschilscore`.
+
+```{r}
+# Extract detailed results per condition and recording
+lsvi_result_detail <- lsvi_result$Resultaat_detail
+
+lsvi_result_detail %>%
+  select(
+    ID, Habitattype, Indicator, Voorwaarde, Waarde, Referentiewaarde,
+    Status_voorwaarde, Verschilscore
+  ) %>%
+  filter(Voorwaarde == "aantal sleutelsoorten") %>%
+  kable()
+```
+
+### 2. Indicatorniveau
+
+- Aggregeert de onderliggende voorwaarden per indicator (`Resultaat_indicator`) voor elke opname (hier gefilterd op `"sleutelsoorten"`).
+- Geeft weer welke specifieke indicatoren al dan niet gunstig scoren (`Status_indicator`), wat helpt om te zien welke indicator het eindoordeel doet kantelen.
+
+```{r}
+# Extract results per criterion and per indicator
+lsvi_result_indicator <- lsvi_result$Resultaat_indicator
+
+lsvi_result_indicator %>%
+  select(
+    ID, Habitattype, Criterium, Indicator, Status_indicator, Verschilscore
+  ) %>%
+  filter(Indicator == "sleutelsoorten") %>%
+  kable()
+```
+
+Er is binnen de indicator "sleutelsoorten" slechts 1 voorwaarde, dus dit verschilt niet met detailniveau.
+
+### 3. Criteriumniveau
+
+- Aggregeert de onderliggende voorwaarden per overkoepelend criterium (`Resultaat_criterium`) voor elke opname (hier gefilterd op `"Vegetatie"` (bevat criterium sleutelsoorten)).
+- Aggregatie via minimum van scores (`min`) of harmonisch gemiddelde (`harm`).
+- Geeft weer welke specifieke criteria al dan niet gunstig scoren (`Status_criterium`), wat helpt om te zien welk criterium het eindoordeel doet kantelen.
+
+```{r}
+# Extract results per criterion and per indicator
+lsvi_result_criterium <- lsvi_result$Resultaat_criterium
+
+lsvi_result_criterium %>%
+  select(
+    ID, Habitattype, Criterium, Status_criterium, starts_with("Index")
+  ) %>%
+  filter(Criterium == "Vegetatie") %>%
+  kable()
+```
+
+### 4. Globaal niveau
+
+- Combineert alle indicatoren per meetpunt (`ID`) tot één globaal eindoordeel (`Status`: `TRUE` = gunstig, `FALSE` = ongunstig) volgens de standaard `1-out-all-out`-aggregatiemethode (gunstig enkel wanneer alle indicatoren gunstig zijn).
+- Bevat daarnaast de drie globale biotische indices (`Index_min_min`, `Index_min_harm`, `Index_harm_harm`) tussen $-1$ en $+1$, waarbij de naamgeving aangeeft of op criterium- en globaal niveau telkens het minimum (`min`) of het harmonisch gemiddelde (`harm`) werd gebruikt.
+
+```{r}
+# Extract global assessment per recording
+lsvi_result_globaal <- lsvi_result$Resultaat_globaal
+
+lsvi_result_globaal %>%
+  select(
+    ID, Habitattype, Status, Index_min_min, Index_min_harm, Index_harm_harm
+  )
+```
+
+### 5. Aggregatie op habitatniveau
+
+- `berekenLSVIbasis()` berekent de LSVI per individueel meetpunt (`ID`). Om het effect van een aangepaste drempelwaarde op het niveau van het volledige habitattype te evalueren, aggregeren we `Resultaat_globaal` over alle opnames van het habitattype heen.
+- We berekenen zowel het aandeel gunstige opnames (`prop_favorable`, waarvoor in de Habitatrichtlijnrapportage doorgaans 75% als drempel geldt) als de gemiddelde globale biotische indices (`Index_min_min`, `Index_min_harm` en `Index_harm_harm`).
+- *Opmerking:* In deze verkennende stap gebeurt de aggregatie ongewogen over de beschikbare opnames.
+
+```{r}
+# Aggregate binary status and biotic indices per habitat subtype
+lsvi_result_habitattype <- lsvi_result_globaal %>%
+  group_by(Habitattype) %>%
+  summarise(
+    n_plots = n(),
+    n_favorable = sum(Status, na.rm = TRUE),
+    prop_favorable = mean(Status, na.rm = TRUE),
+    mean_index_min_min = mean(Index_min_min, na.rm = TRUE),
+    mean_index_min_harm = mean(Index_min_harm, na.rm = TRUE),
+    mean_index_harm_harm = mean(Index_harm_harm, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+lsvi_result_habitattype
+```
+
+## Discussie
+
+- **Aggregatieniveaus:** De Lokale Staat van Instandhouding kan berekend worden op verschillende niveaus (`detail`, `indicator`, `criterium` en `globaal`). Voor `6510_hu` valt het indicatorniveau voor sleutelsoorten samen met het detailniveau, omdat `"aantal sleutelsoorten"` binnen de indicator `"sleutelsoorten"` de enige voorwaarde is.
+
+  > **Uit te klaren:** Is dit het geval voor alle habitattypes, of zijn er habitats waar binnen de indicator *sleutelsoorten* nog bijkomende voorwaarden bestaan?
+
+- **Aggregatiemethodes voor de globale status (`Status`):** De samenvoeging over indicatoren heen kan op twee manieren gebeuren:
+  1. `"1-out-all-out"` (default): de beoordeling is gunstig (`TRUE`) als alle indicatoren gunstig zijn.
+  2. `"RapportageHR"`: de beoordeling is gunstig (`TRUE`) als meer dan 50% van de indicatoren gunstig is **en** geen enkele zeer belangrijke indicator ongunstig is.
+  
+  > **Uit te klaren:** Welke aggregatiemethode(s) zijn relevant om mee te nemen bij de verdere evaluatie van de oppervlaktecorrectie?
+
+- **Biotische indices (`min` vs. `harm`):** Naast de binaire beoordeling (`Status`) berekent de functie continue biotische indices op basis van de herschaalde verschilscores per indicator (tussen $-1$ voor ongunstig en $+1$ voor gunstig). Deze worden eerst per criterium geaggregeerd en daarna samengevoegd tot een globale index in drie varianten (`Index_min_min`, `Index_min_harm`, `Index_harm_harm`):
+  - **`min` (minimum):** neemt de laagste onderliggende score (strengste benadering, analoog aan *1-out-all-out*, waarbij één slechte score alles naar beneden trekt).
+  - **`harm` (harmonisch gemiddelde):** berekent een gewogen gemiddelde dat sterker doorweegt op lage waarden dan een gewoon rekenkundig gemiddelde, maar minder absoluut is dan het strikte minimum (waardoor andere goede indicatoren een slechte score gedeeltelijk compenseren).
+
+  > **Uit te klaren:** Welke aggregatiemethode(s) zijn relevant om mee te nemen bij de verdere evaluatie van de oppervlaktecorrectie?
+  
+- **Opschaling van meetpunt naar habitattype in zijn geheel:** `berekenLSVIbasis()` levert resultaten per individueel meetpunt (`ID`). Om een uitspraak te doen op niveau van het volledige habitattype, worden deze puntresultaten in de praktijk doorgaans ruimtelijk geaggregeerd (rekening houdend met het steekproefdesign en eventuele stratumgewichten):
+  - **Op basis van `Status`:** het geschatte aandeel gunstige meetpunten/oppervlakte binnen het habitattype (waarbij voor de Habitatrichtlijnrapportage doorgaans 75% als drempel voor gunstige staat van instandhouding geldt).
+  - **Op basis van de biotische indices (`Index_*`):** het (gewogen) gemiddelde van de kwaliteitsindex over alle locaties van het habitattype.
+
+  > **Uit te klaren:** Is deze manier van ruimtelijk aggregeren (bv. een ongewogen/gewogen aandeel gunstige plots of het gemiddelde van de biotische indices) de correcte methode, of zijn er alternatieve/officiële aggregatieprocedures die we beter volgen?
