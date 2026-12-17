@@ -421,6 +421,36 @@ lsvi_result_habitattype
 - **Aggregatieniveaus:** De Lokale Staat van Instandhouding kan berekend worden op verschillende niveaus (`detail`, `indicator`, `criterium` en `globaal`). Voor `6510_hu` valt het indicatorniveau voor sleutelsoorten samen met het detailniveau, omdat `"aantal sleutelsoorten"` binnen de indicator `"sleutelsoorten"` de enige voorwaarde is.
 
   > **Uit te klaren:** Is dit het geval voor alle habitattypes, of zijn er habitats waar binnen de indicator *sleutelsoorten* nog bijkomende voorwaarden bestaan?
+  
+```{r}
+habitat_types <- unique(data_habitat$Habitattype)
+out_list <- vector(mode = "list", length = length(habitat_types))
+
+for (i in seq_along(habitat_types)) {
+  habitat_type <- habitat_types[i]
+  overzicht_lsvi <- geefInvoervereisten(
+    Kwaliteitsniveau = 1,
+    Habitattype = habitat_type,
+    Versie = "Versie 3"
+  )
+  df <- overzicht_lsvi %>%
+    distinct(Habitattype, Indicator, Voorwaarde)
+  
+  out_list[[i]] <- df
+}
+
+bind_rows(out_list) %>%
+  filter(Indicator == "sleutelsoorten") %>%
+  distinct() %>%
+  arrange(Habitattype, Voorwaarde) %>%
+  mutate(
+    `Aantal voorwaarden` = n(),
+    .by = c("Habitattype", "Indicator")
+  ) %>%
+  kable()
+```
+
+Zo te zien wel. Dus de herschaling kan ook effect hebben op indicatorniveau voor sommige habitattypes.
 
 - **Aggregatiemethodes voor de globale status (`Status`):** De samenvoeging over indicatoren heen kan op twee manieren gebeuren:
   1. `"1-out-all-out"` (default): de beoordeling is gunstig (`TRUE`) als alle indicatoren gunstig zijn.
