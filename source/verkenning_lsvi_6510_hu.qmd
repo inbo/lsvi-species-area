@@ -40,6 +40,9 @@ conflicted::conflicts_prefer(dplyr::filter)
 
 # Globals
 data_path <- here::here("data")
+dir.create(data_path, showWarnings = FALSE, recursive = TRUE)
+cache_path <- here::here("source", "cache")
+dir.create(cache_path, showWarnings = FALSE, recursive = TRUE)
 ```
 
 # Doel
@@ -679,5 +682,190 @@ ggplot(
   theme(
     panel.grid.major.x = element_blank(),
     legend.position = "right"
+  )
+```
+
+## Effect op de LSVI-beoordeling
+
+In plaats van enkel een subset te gebruiken, berekenen we `berekenLSVIbasis()` voor alle proefvlakken van `6510_hu` en koppelen we de volledige posterior verdeling van de aangepaste drempelwaarde (`threshold_df$thresh_ceiling`) aan de geobserveerde aantallen sleutelsoorten.
+
+- Per proefvlak (`ID`) berekenen we voor elke posterior draw of het waargenomen aantal sleutelsoorten (`Waarde`) voldoet aan de gecorrigeerde drempelwaarde (`Waarde >= thresh_ceiling`).
+- Daaruit leiden we twee nieuwe maatstaven af:
+  - **`prob_gunstig`:** de posterior kans dat het proefvlak een gunstige `Status_voorwaarde` behaalt (het aandeel draws waarvoor `Waarde >= thresh_ceiling`).
+  - **`diff_verschilscore`:** de verschuiving van de (ruwe) verschilscore (`Waarde - drempelwaarde`) ten opzichte van de oorspronkelijke referentiewaarde (`r ref_val_6510_hu`).
+
+```{r}
+#| message: false
+# Select ALL plots for habitat subtype 6510_hu
+data_habitat_all <- data_habitat |>
+  dplyr::filter(Habitattype == select_habitattype)
+
+data_soorten_kenm_all <- data_soorten_kenm |>
+  dplyr::semi_join(data_habitat_all, by = "ID")
+
+data_voorwaarden_all <- data_voorwaarden |>
+  dplyr::semi_join(data_habitat_all, by = "ID")
+
+# Run standard LSVI calculation on all 6510_hu plots
+file_lsvi_6510_hu <- file.path(cache_path, "lsvi_6510_hu.rds")
+if (file.exists(file_lsvi_6510_hu)) {
+  message("Loading cached LSVI results from: ", file_lsvi_6510_hu)
+  lsvi_result_all <- readRDS(file_lsvi_6510_hu)
+} else {
+  message("Running berekenLSVIbasis() for all 6510_hu plots ...")
+  lsvi_result_all <- berekenLSVIbasis(
+    Versie = "Versie 3",
+    Kwaliteitsniveau = 1,
+    Data_habitat = data_habitat_all,
+    Data_voorwaarden = data_voorwaarden_all,
+    Data_soortenKenmerken = data_soorten_kenm_all
+  )
+  saveRDS(lsvi_result_all, file = file_lsvi_6510_hu)
+}
+
+# Extract observed key species count per plot from LSVI detail table
+detail_sleutelsoorten <- lsvi_result_all$Resultaat_detail |>
+  dplyr::filter(Voorwaarde == "aantal sleutelsoorten") |>
+  dplyr::mutate(
+    waarde_num = as.numeric(Waarde),
+    ref_orig = as.numeric(Referentiewaarde),
+    status_orig = Status_voorwaarde,
+    verschilscore_orig = Verschilscore
+  ) |>
+  dplyr::select(
+    ID, habitattype = Habitattype, waarde_num, ref_orig, status_orig,
+    verschilscore_orig
+  )
+
+# Cross-join every plot with all posterior draws of the adjusted threshold
+# so each plot is evaluated against every possible threshold from the brms model
+posterior_eval <- tidyr::crossing(
+  detail_sleutelsoorten,
+  threshold_df |> dplyr::select(draw, expected_S, thresh_ceiling, diff_thresh)
+) |>
+  dplyr::mutate(
+    # Check whether the observed species count meets the adjusted threshold
+    # in each individual posterior draw (TRUE = favorable, FALSE = unfavorable)
+    status_corr = waarde_num >= thresh_ceiling,
+    # Raw difference vs. original threshold
+    # (negative = short of target, >= 0 = meets target)
+    raw_diff_orig = waarde_num - ref_orig,
+    # Raw difference vs. adjusted threshold in this posterior draw
+    raw_diff_corr = waarde_num - thresh_ceiling,
+    # Shift in raw difference caused by lowering the threshold
+    # (mathematically equals ref_orig - thresh_ceiling, i.e. diff_thresh)
+    shift_raw_diff = raw_diff_corr - raw_diff_orig
+  )
+
+# Summarize posterior evaluation across all draws per plot (ID)
+plot_eval_summary <- posterior_eval |>
+  dplyr::group_by(
+    ID, habitattype, waarde_num, ref_orig, status_orig, verschilscore_orig
+  ) |>
+  dplyr::summarise(
+    # Median of the rounded adjusted threshold across posterior draws
+    thresh_median = median(thresh_ceiling),
+    # Posterior probability of favorable status (proportion of TRUE draws)
+    prob_gunstig = mean(status_corr),
+    # Original raw difference (constant within each plot)
+    raw_diff_orig = dplyr::first(raw_diff_orig),
+    # Mean and 90% credible interval (5th–95th percentile) of the
+    # adjusted raw difference
+    mean_raw_diff_corr = mean(raw_diff_corr),
+    q05_raw_diff_corr = quantile(raw_diff_corr, probs = 0.05),
+    q95_raw_diff_corr = quantile(raw_diff_corr, probs = 0.95),
+    # Average gain in raw species difference relative to the original threshold
+    mean_shift = mean(shift_raw_diff),
+    .groups = "drop"
+  )
+```
+
+In onderstaande tabel vatten we de `r nrow(plot_eval_summary)` onderzochte proefvlakken van `6510_hu` samen per transitiecategorie:
+
+- **Al gunstig (oorspronkelijk):** geen enkel proefvlak haalde de oorspronkelijke referentiewaarde van `r ref_val_6510_hu` sleutelsoorten.
+- **Verschuift zeker naar gunstig:** geen enkel proefvlak haalt in 100% van de posterior draws de gecorrigeerde drempelwaarde.
+- **Grijze zone:** voor deze proefvlakken hangt de beoordeling (`gunstig` vs. `ongunstig`) af van welke posterior draw uit het `brms`-model wordt genomen. De modelonzekerheid over de gecorrigeerde drempelwaarde beïnvloedt hier dus rechtstreeks de LSVI-status.
+- **Blijft zeker ongunstig:** het overgrote deel van de proefvlakken blijft ook na oppervlaktecorrectie in alle posterior draws onder de drempelwaarde.
+
+```{r}
+# Define all transition categories in logical order
+categorie_levels <- c(
+  "Al gunstig (oorspronkelijk)",
+  "Verschuift zeker naar gunstig (100%)",
+  "Grijze zone (0% < kans < 100%)",
+  "Blijft zeker ongunstig (0%)"
+)
+
+# Summarize results grouped by status transition category (keeping zero counts)
+status_transition_summary <- plot_eval_summary |>
+  dplyr::mutate(
+    categorie = dplyr::case_when(
+      status_orig ~ "Al gunstig (oorspronkelijk)",
+      prob_gunstig == 1 ~ "Verschuift zeker naar gunstig (100%)",
+      prob_gunstig > 0 & prob_gunstig < 1 ~ "Grijze zone (0% < kans < 100%)",
+      prob_gunstig == 0 ~ "Blijft zeker ongunstig (0%)"
+    ),
+    categorie = factor(categorie, levels = categorie_levels)
+  ) |>
+  dplyr::count(categorie, .drop = FALSE) |>
+  dplyr::mutate(aandeel_pct = (n / sum(n)) * 100)
+
+kable(status_transition_summary, digits = 1)
+```
+
+We groeperen we de proefvlakken op basis van hun waargenomen aantal sleutelsoorten (`waarde_num`).
+De hoogte van elke balk toont de posterior kans op een gunstige status voor dat aantal soorten, terwijl het label boven elke balk het aantal proefvlakken (`n`) weergeeft. De kleur duidt de oorspronkelijke beoordeling (`status_orig` bij referentiewaarde `r ref_val_6510_hu`) aan.
+
+```{r}
+# Count plots per original status
+n_ongunstig <- sum(!plot_eval_summary$status_orig, na.rm = TRUE)
+n_gunstig <- sum(plot_eval_summary$status_orig, na.rm = TRUE)
+
+# Define dynamic factor labels with the number of plots in each original status
+label_ongunstig <- paste0("Ongunstig (", n_ongunstig, ")")
+label_gunstig <- paste0("Gunstig (", n_gunstig, ")")
+
+# Aggregate per observed species count with explicit Dutch status factor levels
+species_count_summary <- plot_eval_summary |>
+  dplyr::mutate(
+    status_orig = factor(
+      dplyr::if_else(status_orig, label_gunstig, label_ongunstig),
+      levels = c(label_ongunstig, label_gunstig)
+    )
+  ) |>
+  dplyr::group_by(waarde_num, status_orig) |>
+  dplyr::summarise(
+    n_plots = dplyr::n(),
+    prob_gunstig = dplyr::first(prob_gunstig),
+    .groups = "drop"
+  )
+
+# Plot posterior probability of favorable status by observed key species count
+ggplot(
+  species_count_summary,
+  aes(x = factor(waarde_num), y = prob_gunstig, fill = status_orig)
+) +
+  geom_col(width = 0.7, colour = "white", show.legend = TRUE) +
+  geom_text(
+    aes(label = sprintf("n = %d\n(%.0f%%)", n_plots, prob_gunstig * 100)),
+    vjust = -0.25,
+    size = 3.2,
+    fontface = "bold"
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent(accuracy = 1),
+    limits = c(0, 1.2),
+    breaks = seq(0, 1, 0.25)
+  ) +
+  scale_fill_manual(
+    values = setNames(c("#c04384", "#1b7837"),
+                      c(label_ongunstig, label_gunstig)),
+    name = paste0("Oorspronkelijke status\n(ref = ", ref_val_6510_hu, ")"),
+    drop = FALSE
+  ) +
+  labs(
+    title = "Kans op gunstige status per aantal sleutelsoorten",
+    x = "Waargenomen aantal sleutelsoorten (S)",
+    y = "Posterior kans op gunstige status"
   )
 ```
