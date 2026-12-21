@@ -58,7 +58,7 @@ Concreet kent deze verkenning drie doelstellingen:
 
 Binnen de LSVI wordt de habitatkwaliteit op proefvlakniveau beoordeeld aan de hand van habitatspecifieke indicatoren, voorwaarden en referentiewaardes (zoals een minimumaantal sleutelsoorten).
 De oorspronkelijke referentiewaardes voor sleutelsoorten zijn opgesteld zonder strikte standaardisatie van de proefvlakgrootte.
-In het veld worden opnames echter uitgevoerd op vaste, relatief kleine standaardoppervlaktes: doorgaans $9\text{ m}^2$ ($3 \times 3\text{ m}$) voor niet-boshabitats zoals graslanden, en $256\text{ m}^2$ ($16 \times 16\text{ m}$) voor boshabitats.
+In het veld worden opnames echter uitgevoerd op vaste, relatief kleine standaardoppervlaktes: $9\text{ m}^2$ ($3 \times 3\text{ m}$) voor niet-boshabitats zoals graslanden, en $\approx 1018\text{ m}^2$ (cirkel met straal 18 m) voor boshabitats.
 
 Omdat het waargenomen aantal soorten niet-lineair toeneemt met de oppervlakte, past op een klein standaardproefvlak maar een fractie van de totale soortenpool van een goed ontwikkeld perceel.
 Het toepassen van ongewijzigde referentiewaardes leidt daardoor tot een onderschatting van de habitatkwaliteit.
@@ -134,6 +134,7 @@ data_voorwaarden <- read_vc(
 ```
 
 Dataset aangepast aan inputvereisten voor LSVI-berekening via `LSVI`-package:
+
   - `data_habitat`: geeft habitattype aan per meetpunt $\rightarrow$ bepaalt welke indicatoren berekend moeten worden en hoe die geëvalueerd worden
   - `data_soorten_kenm`: soortensamenstelling en bedekking op basis waarvan indicatoren worden berekend (zoals aantal sleutelsoorten)
   - `data_voorwaarden`: indicatoren die rechtstreeks worden ingeschat of opgemeten op terrein
@@ -160,6 +161,7 @@ summary(brm6510_hu)
 ```
 
 Visualisatie van de gefitte *species–area* relatie op de oorspronkelijke schaal ($S$, aantal sleutelsoorten):
+
   - De modelvoorspellingen (`conditional_effects()`) en de ruwe observaties uit de trainingsdataset worden via `exp()` teruggetransformeerd van log-schaal naar aantallen sleutelsoorten
   - De volle lijn en grijze band tonen respectievelijk de geschatte kwantielcurve en het 95%-geloofwaardigheidsinterval; de rode punten zijn de onderliggende opnames
   - De verticale stippellijn duidt de standaard proefvlakgrootte voor graslanden aan ($3 \times 3\text{ m} = 9\text{ m}^2$)
@@ -225,6 +227,7 @@ ggplot() +
 ```
 
 Voorspelling voor een standaard vegetatieproefvlak van $3 \times 3\text{ m}$ ($9\text{ m}^2$):
+
   - `posterior_epred()` berekent de posterior distributie van het verwachte aantal sleutelsoorten bij $9\text{ m}^2$, waarna `exp()` de waarden terugzet naar de oorspronkelijke schaal
   - `summarize_draws()` vat deze posterior verdeling samen (o.a. gemiddelde, mediaan en 90%-geloofwaardigheidsinterval `q5`–`q95`) zodat de onzekerheid rond de nieuwe drempelwaarde zichtbaar wordt
 
@@ -359,6 +362,35 @@ lsvi_result_indicator %>%
 ```
 
 Er is binnen de indicator "sleutelsoorten" slechts 1 voorwaarde, dus dit verschilt niet met detailniveau.
+Dit geldt niet voor alle habitattypes:
+
+```{r}
+habitat_types <- unique(data_habitat$Habitattype)
+out_list <- vector(mode = "list", length = length(habitat_types))
+
+for (i in seq_along(habitat_types)) {
+  habitat_type <- habitat_types[i]
+  overzicht_lsvi <- geefInvoervereisten(
+    Kwaliteitsniveau = 1,
+    Habitattype = habitat_type,
+    Versie = "Versie 3"
+  )
+  df <- overzicht_lsvi %>%
+    distinct(Habitattype, Indicator, Voorwaarde)
+
+  out_list[[i]] <- df
+}
+
+bind_rows(out_list) %>%
+  filter(Indicator == "sleutelsoorten") %>%
+  distinct() %>%
+  arrange(Habitattype, Voorwaarde) %>%
+  mutate(
+    `Aantal voorwaarden` = n(),
+    .by = c("Habitattype", "Indicator")
+  ) %>%
+  kable()
+```
 
 ### 3. Criteriumniveau
 
@@ -390,82 +422,18 @@ lsvi_result_globaal <- lsvi_result$Resultaat_globaal
 lsvi_result_globaal %>%
   select(
     ID, Habitattype, Status, Index_min_min, Index_min_harm, Index_harm_harm
-  )
-```
-
-### 5. Aggregatie op habitatniveau
-
-- `berekenLSVIbasis()` berekent de LSVI per individueel meetpunt (`ID`). Om het effect van een aangepaste drempelwaarde op het niveau van het volledige habitattype te evalueren, aggregeren we `Resultaat_globaal` over alle opnames van het habitattype heen.
-- We berekenen zowel het aandeel gunstige opnames (`prop_favorable`, waarvoor in de Habitatrichtlijnrapportage doorgaans 75% als drempel geldt) als de gemiddelde globale biotische indices (`Index_min_min`, `Index_min_harm` en `Index_harm_harm`).
-- *Opmerking:* In deze verkennende stap gebeurt de aggregatie ongewogen over de beschikbare opnames.
-
-```{r}
-# Aggregate binary status and biotic indices per habitat subtype
-lsvi_result_habitattype <- lsvi_result_globaal %>%
-  group_by(Habitattype) %>%
-  summarise(
-    n_plots = n(),
-    n_favorable = sum(Status, na.rm = TRUE),
-    prop_favorable = mean(Status, na.rm = TRUE),
-    mean_index_min_min = mean(Index_min_min, na.rm = TRUE),
-    mean_index_min_harm = mean(Index_min_harm, na.rm = TRUE),
-    mean_index_harm_harm = mean(Index_harm_harm, na.rm = TRUE),
-    .groups = "drop"
-  )
-
-lsvi_result_habitattype
-```
-
-## Discussie
-
-- **Aggregatieniveaus:** De Lokale Staat van Instandhouding kan berekend worden op verschillende niveaus (`detail`, `indicator`, `criterium` en `globaal`). Voor `6510_hu` valt het indicatorniveau voor sleutelsoorten samen met het detailniveau, omdat `"aantal sleutelsoorten"` binnen de indicator `"sleutelsoorten"` de enige voorwaarde is.
-
-  > **Uit te klaren:** Is dit het geval voor alle habitattypes, of zijn er habitats waar binnen de indicator *sleutelsoorten* nog bijkomende voorwaarden bestaan?
-  
-```{r}
-habitat_types <- unique(data_habitat$Habitattype)
-out_list <- vector(mode = "list", length = length(habitat_types))
-
-for (i in seq_along(habitat_types)) {
-  habitat_type <- habitat_types[i]
-  overzicht_lsvi <- geefInvoervereisten(
-    Kwaliteitsniveau = 1,
-    Habitattype = habitat_type,
-    Versie = "Versie 3"
-  )
-  df <- overzicht_lsvi %>%
-    distinct(Habitattype, Indicator, Voorwaarde)
-  
-  out_list[[i]] <- df
-}
-
-bind_rows(out_list) %>%
-  filter(Indicator == "sleutelsoorten") %>%
-  distinct() %>%
-  arrange(Habitattype, Voorwaarde) %>%
-  mutate(
-    `Aantal voorwaarden` = n(),
-    .by = c("Habitattype", "Indicator")
   ) %>%
   kable()
 ```
 
-Zo te zien wel. Dus de herschaling kan ook effect hebben op indicatorniveau voor sommige habitattypes.
+### 5. Aggregatie op habitatniveau
 
-- **Aggregatiemethodes voor de globale status (`Status`):** De samenvoeging over indicatoren heen kan op twee manieren gebeuren:
-  1. `"1-out-all-out"` (default): de beoordeling is gunstig (`TRUE`) als alle indicatoren gunstig zijn.
-  2. `"RapportageHR"`: de beoordeling is gunstig (`TRUE`) als meer dan 50% van de indicatoren gunstig is **en** geen enkele zeer belangrijke indicator ongunstig is.
-  
-  > **Uit te klaren:** Welke aggregatiemethode(s) zijn relevant om mee te nemen bij de verdere evaluatie van de oppervlaktecorrectie?
+- `berekenLSVIbasis()` berekent de LSVI per individueel meetpunt (`ID`). Om het effect van een aangepaste drempelwaarde op het niveau van het volledige habitattype te evalueren, kan `Resultaat_globaal` gegroepeerd worden over alle opnames van het habitattype heen.
+- Bijvoorbeeld het aandeel gunstige opnames (waarvoor in de Habitatrichtlijnrapportage 75% als drempel geldt).
 
-- **Biotische indices (`min` vs. `harm`):** Naast de binaire beoordeling (`Status`) berekent de functie continue biotische indices op basis van de herschaalde verschilscores per indicator (tussen $-1$ voor ongunstig en $+1$ voor gunstig). Deze worden eerst per criterium geaggregeerd en daarna samengevoegd tot een globale index in drie varianten (`Index_min_min`, `Index_min_harm`, `Index_harm_harm`):
-  - **`min` (minimum):** neemt de laagste onderliggende score (strengste benadering, analoog aan *1-out-all-out*, waarbij één slechte score alles naar beneden trekt).
-  - **`harm` (harmonisch gemiddelde):** berekent een gewogen gemiddelde dat sterker doorweegt op lage waarden dan een gewoon rekenkundig gemiddelde, maar minder absoluut is dan het strikte minimum (waardoor andere goede indicatoren een slechte score gedeeltelijk compenseren).
+## Discussie
 
-  > **Uit te klaren:** Welke aggregatiemethode(s) zijn relevant om mee te nemen bij de verdere evaluatie van de oppervlaktecorrectie?
-  
-- **Opschaling van meetpunt naar habitattype in zijn geheel:** `berekenLSVIbasis()` levert resultaten per individueel meetpunt (`ID`). Om een uitspraak te doen op niveau van het volledige habitattype, worden deze puntresultaten in de praktijk doorgaans ruimtelijk geaggregeerd (rekening houdend met het steekproefdesign en eventuele stratumgewichten):
-  - **Op basis van `Status`:** het geschatte aandeel gunstige meetpunten/oppervlakte binnen het habitattype (waarbij voor de Habitatrichtlijnrapportage doorgaans 75% als drempel voor gunstige staat van instandhouding geldt).
-  - **Op basis van de biotische indices (`Index_*`):** het (gewogen) gemiddelde van de kwaliteitsindex over alle locaties van het habitattype.
+De uitvoer van `berekenLSVIbasis()` bevat veel dimensies: meerdere aggregatieniveaus (`detail`, `indicator`, `criterium`, `globaal`), twee aggregatiemethodes voor de globale status (`"1-out-all-out"` vs. `"RapportageHR"`), drie biotische indices (`min` vs. `harm`) en de verdere opschaling van meetpunt- naar habitatniveau.
 
-  > **Uit te klaren:** Is deze manier van ruimtelijk aggregeren (bv. een ongewogen/gewogen aandeel gunstige plots of het gemiddelde van de biotische indices) de correcte methode, of zijn er alternatieve/officiële aggregatieprocedures die we beter volgen?
+In deze verkennende fase gaan we bewust focussen op het detailniveau voor de voorwaarde `"aantal sleutelsoorten"`.
+Daar zien we immers het meest directe effect van een oppervlakte-afhankelijke drempelwaarde op `Status_voorwaarde` en `Verschilscore`, zonder dat andere indicatoren of aggregatieregels het beeld vertroebelen.
