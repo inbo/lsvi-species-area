@@ -283,6 +283,9 @@ overzicht_lsvi <- geefInvoervereisten(
   Habitattype = select_habitattype,
   Versie = "Versie 3"
 )
+ref_val_6510_hu <- as.numeric(unique(
+  subset(overzicht_lsvi, Voorwaarde == "aantal sleutelsoorten")$Referentiewaarde
+))
 ```
 
 ```{r}
@@ -294,7 +297,7 @@ overzicht_lsvi %>%
   kable()
 ```
 
-De referentiewaarde voor aantal sleutelsoorten in `6510_hu` ligt op `r unique(subset(overzicht_lsvi, Voorwaarde == "aantal sleutelsoorten")$Referentiewaarde)`.
+De referentiewaarde voor aantal sleutelsoorten in `6510_hu` ligt op `r ref_val_6510_hu`.
 Het gaat om de volgende soorten:
 
 ```{r}
@@ -437,3 +440,244 @@ De uitvoer van `berekenLSVIbasis()` bevat veel dimensies: meerdere aggregatieniv
 
 In deze verkennende fase gaan we bewust focussen op het detailniveau voor de voorwaarde `"aantal sleutelsoorten"`.
 Daar zien we immers het meest directe effect van een oppervlakte-afhankelijke drempelwaarde op `Status_voorwaarde` en `Verschilscore`, zonder dat andere indicatoren of aggregatieregels het beeld vertroebelen.
+
+# Oppervlakte-afhankelijke drempelwaarde voor sleutelsoorten
+
+De schatting op basis van het model is duidelijk lager dan de oorspronkelijke referentiewaarde.
+
+```{r}
+# Use posterior summaries
+pred_9m2 <- data.frame(
+  oppervlakte = 9,
+  lower = quantile(epred_9m2[, 1], probs = 0.025, na.rm = TRUE),
+  estimate = median(epred_9m2[, 1], na.rm = TRUE),
+  upper = quantile(epred_9m2[, 1], probs = 0.975, na.rm = TRUE)
+)
+
+# Prepare label dataframe for the horizontal lines at 9 m²
+labels_9m2 <- data.frame(
+  x = min(obs_df$oppervlakte, na.rm = TRUE),
+  y = c(pred_9m2$lower, pred_9m2$estimate, pred_9m2$upper),
+  label = c(
+    sprintf("Ondergrens: %.2f", pred_9m2$lower),
+    sprintf("Schatting: %.2f", pred_9m2$estimate),
+    sprintf("Bovengrens: %.2f", pred_9m2$upper)
+  ),
+  colour = c("#1f78b4", "#000000", "#1f78b4")
+)
+
+# Plot species-area relationship on the original species count scale
+ggplot() +
+  geom_point(
+    data = obs_df,
+    aes(x = oppervlakte, y = soorten_orig),
+    alpha = 0.4,
+    size = 2,
+    colour = "firebrick"
+  ) +
+  geom_ribbon(
+    data = ce_df,
+    aes(x = oppervlakte, ymin = lower_orig, ymax = upper_orig),
+    alpha = 0.2
+  ) +
+  geom_line(
+    data = ce_df,
+    aes(x = oppervlakte, y = estimate_orig),
+    linewidth = 1.2
+  ) +
+  # Highlight standard plot size: 3x3 m (9 m²)
+  geom_vline(
+    xintercept = 9,
+    linetype = "dashed",
+    colour = "#555555",
+    linewidth = 0.9
+  ) +
+  # Original reference threshold line
+  geom_hline(
+    yintercept = ref_val_6510_hu,
+    linetype = "dashed",
+    colour = "#555555",
+    linewidth = 0.9
+  ) +
+  # Dutch annotation for the original reference threshold
+  annotate(
+    "text",
+    x = min(obs_df$oppervlakte, na.rm = TRUE),
+    y = ref_val_6510_hu,
+    label = paste0("Oorspronkelijke referentiewaarde (", ref_val_6510_hu, ")"),
+    hjust = 0,
+    vjust = -0.6,
+    colour = "#555555",
+    size = 3.5,
+    fontface = "bold"
+  ) +
+  # Horizontal segments from left edge to 9 m² intersection
+  geom_segment(
+    data = labels_9m2,
+    aes(x = x, xend = 9, y = y, yend = y, colour = colour),
+    linetype = "dotted",
+    linewidth = 0.8
+  ) +
+  # Points at the intersections on the 9 m² vertical line
+  geom_point(
+    data = labels_9m2,
+    aes(x = 9, y = y, colour = colour),
+    size = 2.5
+  ) +
+  # Dutch text labels for lower, estimate, and upper at 9 m²
+  geom_text(
+    data = labels_9m2,
+    aes(x = x, y = y, label = label, colour = colour),
+    hjust = 0,
+    vjust = -0.4,
+    size = 3.3,
+    fontface = "bold"
+  ) +
+  scale_colour_identity() +
+  scale_x_log10(
+    breaks = c(1, 9, 25, 100, 256, 1000)
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, 100, 2)
+  ) +
+  labs(
+    title = "Species–area relatie voor sleutelsoorten (6510_hu)",
+    x = expression("Oppervlakte (" * m^2 * ", log-schaal)"),
+    y = "Aantal sleutelsoorten"
+  )
+```
+
+De volledige posterior distributie ligt onder de oorspronkelijke referentiewaarde.
+
+```{r}
+# Evaluate the resulting integer threshold across posterior draws
+threshold_df <- tibble::tibble(
+  draw = seq_along(epred_9m2),
+  expected_S = epred_9m2[, 1],
+  thresh_ceiling = pmin(ceiling(epred_9m2[, 1]), ref_val_6510_hu),
+  diff_thresh = ref_val_6510_hu - thresh_ceiling,
+)
+
+# Compute posterior summary statistics (median and 95% credible interval)
+hist_stats <- tibble::tibble(
+  stat = c("Ondergrens", "Schatting", "Bovengrens"),
+  value = c(
+    quantile(threshold_df$expected_S, probs = 0.025, na.rm = TRUE),
+    median(threshold_df$expected_S, na.rm = TRUE),
+    quantile(threshold_df$expected_S, probs = 0.975, na.rm = TRUE)
+  ),
+  colour = c("#1f78b4", "#000000", "#1f78b4"),
+  linetype = c("dotted", "solid", "dotted")
+) |>
+  dplyr::mutate(
+    label = sprintf("%s:\n%.2f", stat, value)
+  )
+
+# Plot histogram of posterior expected number of key species at 9 m²
+ggplot(threshold_df, aes(x = expected_S)) +
+  geom_histogram(
+    bins = 30,
+    fill = "firebrick",
+    colour = "white"
+  ) +
+  # Vertical lines for lower bound, estimate (median), and upper bound
+  geom_vline(
+    data = hist_stats,
+    aes(xintercept = value, colour = colour, linetype = linetype),
+    linewidth = 0.9
+  ) +
+  # Dutch text labels placed above the histogram bars
+  geom_label(
+    data = hist_stats,
+    aes(x = value, y = Inf, label = label, colour = colour),
+    vjust = 1.2,
+    hjust = 0.5,
+    size = 3.3,
+    fontface = "bold"
+  ) +
+  # Highlight original reference threshold
+  geom_vline(
+    xintercept = ref_val_6510_hu,
+    linetype = "dashed",
+    colour = "#555555",
+    linewidth = 0.9
+  ) +
+  annotate(
+    "label",
+    x = ref_val_6510_hu,
+    y = Inf,
+    label = paste0("Referentie: ", ref_val_6510_hu),
+    vjust = 1.2,
+    hjust = 0.5,
+    size = 3.3,
+    fontface = "bold",
+    colour = "#555555",
+    fill = "white",
+    linewidth = 0.3
+  ) +
+  scale_colour_identity() +
+  scale_linetype_identity() +
+  scale_y_continuous(
+    expand = expansion(mult = c(0, 0.18))
+  ) +
+  scale_x_continuous(
+    expand = expansion(mult = c(0, 0.05))
+  ) +
+  labs(
+    title = paste("Posterior verdeling van het verwachte aantal sleutelsoorten",
+                  "(6510_hu, 9 m²)"),
+    x = "Verwacht aantal sleutelsoorten (S)",
+    y = "Aantal posterior draws"
+  )
+```
+
+Als we naar boven afronden, krijgen we een categorische verdeling.
+
+```{r}
+# Summarize proportion and count of posterior draws per integer threshold
+threshold_summary <- threshold_df |>
+  dplyr::count(thresh_ceiling, diff_thresh) |>
+  dplyr::mutate(
+    prop = n / sum(n),
+    label = sprintf("%.1f%%\n(n = %d)", prop * 100, n),
+    diff_label = ifelse(
+      diff_thresh == 0,
+      "Geen verschil (0)",
+      paste0("-", diff_thresh, " soort(en)")
+    )
+  )
+
+# Plot bar chart of adjusted thresholds colored by difference
+ggplot(
+  threshold_summary,
+  aes(x = factor(thresh_ceiling), y = prop, fill = factor(diff_thresh))
+) +
+  geom_col(colour = "white") +
+  geom_text(
+    aes(label = label),
+    vjust = -0.35,
+    size = 3.5,
+    fontface = "bold"
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent(accuracy = 1),
+    expand = expansion(mult = c(0, 0.18))
+  ) +
+  scale_fill_brewer(
+    palette = "YlOrRd",
+    direction = 1,
+    name = paste0("Verschil t.o.v.\nreferentie (", ref_val_6510_hu, ")"),
+    labels = setNames(threshold_summary$diff_label,
+                      threshold_summary$diff_thresh)
+  ) +
+  labs(
+    title = "Verdeling van de afgeronde drempelwaarde voor sleutelsoorten",
+    x = "Aangepaste drempelwaarde (aantal sleutelsoorten)",
+    y = "Aandeel posterior draws"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid.major.x = element_blank(),
+    legend.position = "right"
+  )
+```
