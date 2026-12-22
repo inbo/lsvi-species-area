@@ -892,7 +892,7 @@ Onderstaande figuur vergelijkt de oorspronkelijke `Verschilscore` (links, bereke
 ```{r}
 #| code-fold: true
 #| fig.width: 8
-#| fig.height: 8
+#| fig.height: 6
 
 # Calculate maximum number of key species in the reference list
 max_sleutelsoorten <- soortenlijst %>%
