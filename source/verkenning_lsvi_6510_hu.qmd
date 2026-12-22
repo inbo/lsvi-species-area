@@ -37,12 +37,16 @@ library(INBOtheme)      # INBO corporate styling, palettes, and ggplot themes
 # Settings
 theme_set(theme_inbo(base_size = 12, transparent = TRUE))
 conflicted::conflicts_prefer(dplyr::filter)
+conflicted::conflicts_prefer(dplyr::pull)
 
 # Globals
 data_path <- here::here("data")
 dir.create(data_path, showWarnings = FALSE, recursive = TRUE)
 cache_path <- here::here("source", "cache")
 dir.create(cache_path, showWarnings = FALSE, recursive = TRUE)
+source_path <- here::here("source", "functions")
+
+source(file.path(source_path, "scale_verschilscore.R"))
 ```
 
 # Doel
@@ -445,6 +449,7 @@ In deze verkennende fase gaan we bewust focussen op het detailniveau voor de voo
 Daar zien we immers het meest directe effect van een oppervlakte-afhankelijke drempelwaarde op `Status_voorwaarde` en `Verschilscore`, zonder dat andere indicatoren of aggregatieregels het beeld vertroebelen.
 
 # Oppervlakte-afhankelijke drempelwaarde voor sleutelsoorten
+## Posterior verdeling drempelwaarde sleutelsoorten
 
 De schatting op basis van het model is duidelijk lager dan de oorspronkelijke referentiewaarde.
 
@@ -452,11 +457,14 @@ De schatting op basis van het model is duidelijk lager dan de oorspronkelijke re
 # Use posterior summaries
 pred_9m2 <- data.frame(
   oppervlakte = 9,
-  lower = quantile(epred_9m2[, 1], probs = 0.025, na.rm = TRUE),
-  estimate = median(epred_9m2[, 1], na.rm = TRUE),
-  upper = quantile(epred_9m2[, 1], probs = 0.975, na.rm = TRUE)
+  lower = quantile(epred_9m2[, 1], probs = 0.025, na.rm = TRUE, names = FALSE),
+  estimate = median(epred_9m2[, 1], na.rm = TRUE, names = FALSE),
+  upper = quantile(epred_9m2[, 1], probs = 0.975, na.rm = TRUE, names = FALSE)
 )
+```
 
+```{r}
+#| code-fold: true
 # Prepare label dataframe for the horizontal lines at 9 m²
 labels_9m2 <- data.frame(
   x = min(obs_df$oppervlakte, na.rm = TRUE),
@@ -560,7 +568,10 @@ threshold_df <- tibble::tibble(
   thresh_ceiling = pmin(ceiling(epred_9m2[, 1]), ref_val_6510_hu),
   diff_thresh = ref_val_6510_hu - thresh_ceiling,
 )
+```
 
+```{r}
+#| code-fold: true
 # Compute posterior summary statistics (median and 95% credible interval)
 hist_stats <- tibble::tibble(
   stat = c("Ondergrens", "Schatting", "Bovengrens"),
@@ -649,7 +660,10 @@ threshold_summary <- threshold_df |>
       paste0("-", diff_thresh, " soort(en)")
     )
   )
+```
 
+```{r}
+#| code-fold: true
 # Plot bar chart of adjusted thresholds colored by difference
 ggplot(
   threshold_summary,
@@ -688,14 +702,11 @@ ggplot(
 ## Effect op de LSVI-beoordeling
 
 In plaats van enkel een subset te gebruiken, berekenen we `berekenLSVIbasis()` voor alle proefvlakken van `6510_hu` en koppelen we de volledige posterior verdeling van de aangepaste drempelwaarde (`threshold_df$thresh_ceiling`) aan de geobserveerde aantallen sleutelsoorten.
-
-- Per proefvlak (`ID`) berekenen we voor elke posterior draw of het waargenomen aantal sleutelsoorten (`Waarde`) voldoet aan de gecorrigeerde drempelwaarde (`Waarde >= thresh_ceiling`).
-- Daaruit leiden we twee nieuwe maatstaven af:
-  - **`prob_gunstig`:** de posterior kans dat het proefvlak een gunstige `Status_voorwaarde` behaalt (het aandeel draws waarvoor `Waarde >= thresh_ceiling`).
-  - **`diff_verschilscore`:** de verschuiving van de (ruwe) verschilscore (`Waarde - drempelwaarde`) ten opzichte van de oorspronkelijke referentiewaarde (`r ref_val_6510_hu`).
+Per proefvlak (`ID`) berekenen we voor elke posterior draw of het waargenomen aantal sleutelsoorten (`Waarde`) voldoet aan de gecorrigeerde drempelwaarde (`Waarde >= thresh_ceiling`).
 
 ```{r}
 #| message: false
+#| code-fold: true
 # Select ALL plots for habitat subtype 6510_hu
 data_habitat_all <- data_habitat |>
   dplyr::filter(Habitattype == select_habitattype)
@@ -788,6 +799,7 @@ In onderstaande tabel vatten we de `r nrow(plot_eval_summary)` onderzochte proef
 - **Blijft zeker ongunstig:** het overgrote deel van de proefvlakken blijft ook na oppervlaktecorrectie in alle posterior draws onder de drempelwaarde.
 
 ```{r}
+#| code-fold: true
 # Define all transition categories in logical order
 categorie_levels <- c(
   "Al gunstig (oorspronkelijk)",
@@ -817,6 +829,7 @@ We groeperen we de proefvlakken op basis van hun waargenomen aantal sleutelsoort
 De hoogte van elke balk toont de posterior kans op een gunstige status voor dat aantal soorten, terwijl het label boven elke balk het aantal proefvlakken (`n`) weergeeft. De kleur duidt de oorspronkelijke beoordeling (`status_orig` bij referentiewaarde `r ref_val_6510_hu`) aan.
 
 ```{r}
+#| code-fold: true
 # Count plots per original status
 n_ongunstig <- sum(!plot_eval_summary$status_orig, na.rm = TRUE)
 n_gunstig <- sum(plot_eval_summary$status_orig, na.rm = TRUE)
@@ -847,7 +860,7 @@ ggplot(
 ) +
   geom_col(width = 0.7, colour = "white", show.legend = TRUE) +
   geom_text(
-    aes(label = sprintf("n = %d\n(%.0f%%)", n_plots, prob_gunstig * 100)),
+    aes(label = sprintf("n = %d\n(%.1f%%)", n_plots, prob_gunstig * 100)),
     vjust = -0.25,
     size = 3.2,
     fontface = "bold"
@@ -869,3 +882,252 @@ ggplot(
     y = "Posterior kans op gunstige status"
   )
 ```
+
+Onderstaande figuur vergelijkt de oorspronkelijke `Verschilscore` (links, berekend t.o.v. de standaard referentiewaarde van `r ref_val_6510_hu` sleutelsoorten) met vier scenario's op basis van de posterior verdeling van de oppervlakte-gecorrigeerde drempelwaarde (rechts):
+
+- **Posterior gemiddelde:** voor elke mogelijke gehele drempelwaarde wordt eerst de herschaalde verschilscore berekend, waarna het gemiddelde over alle posterior draws wordt genomen (rekening houdend met de kans op elke drempelwaarde). De vermelde `ref` is het gemiddelde van `thresh_ceiling`.
+- **Posterior mediaan:** de verschilscore wanneer de mediaan van `thresh_ceiling` als vaste gehele drempelwaarde wordt gebruikt.
+- **Posterior 2.5% en 97.5%:** de onder- en bovengrens van het 95%-geloofwaardigheidsinterval rond `thresh_ceiling`, als respectievelijk het meest soepele en het strengste scenario.
+
+```{r}
+#| code-fold: true
+#| fig.width: 8
+#| fig.height: 8
+
+# Calculate maximum number of key species in the reference list
+max_sleutelsoorten <- soortenlijst %>%
+  filter(Omschrijving == "sleutelsoorten") %>%
+  nrow()
+
+# Precompute scaled verschilscore for each unique integer threshold
+unique_thresh <- sort(unique(threshold_df$thresh_ceiling))
+scores_by_thresh <- map(unique_thresh, function(r) {
+  lsvi_result_all$Resultaat_detail |>
+    dplyr::filter(Voorwaarde == "aantal sleutelsoorten") |>
+    dplyr::mutate(
+      ID = ID,
+      waarde = as.numeric(Waarde),
+      thresh_ceiling = r,
+      verschilscore = scale_verschilscore(
+        waarde, ref_value = r, min = 0, max = max_sleutelsoorten
+      ),
+      .keep = "none"
+    )
+}) %>%
+  list_rbind()
+
+# Weight each threshold by its posterior probability in threshold_df
+thresh_weights <- threshold_df |>
+  dplyr::count(thresh_ceiling) |>
+  dplyr::mutate(weight = n / sum(n))
+
+# Original scores (ref = 7)
+scores_orig <- lsvi_result_all$Resultaat_detail |>
+  dplyr::filter(Voorwaarde == "aantal sleutelsoorten") |>
+  dplyr::mutate(
+    ID = ID,
+    waarde = as.numeric(Waarde),
+    verschilscore_orig = Verschilscore,
+    .keep = "none"
+  )
+
+# Compute summary reference values from threshold_df
+ref_mean <- mean(threshold_df$thresh_ceiling)
+ref_q025 <- as.integer(quantile(threshold_df$thresh_ceiling, probs = 0.025,
+                                names = FALSE))
+ref_med  <- as.integer(median(threshold_df$thresh_ceiling))
+ref_q975 <- as.integer(quantile(threshold_df$thresh_ceiling, probs = 0.975,
+                                names = FALSE))
+
+# Define clean facet labels including the reference value
+label_mean <- sprintf("Posterior gemiddelde (ref = %.2f)", ref_mean)
+label_med  <- paste0("Posterior mediaan (ref = ", ref_med, ")")
+label_q025 <- paste0("Posterior 2.5% (ref = ", ref_q025, ")")
+label_q975 <- paste0("Posterior 97.5% (ref = ", ref_q975, ")")
+
+# 1. Posterior-weighted mean verschilscore per plot
+scores_post_mean <- scores_by_thresh |>
+  dplyr::left_join(thresh_weights, by = "thresh_ceiling") |>
+  dplyr::group_by(ID, waarde) |>
+  dplyr::summarise(
+    verschilscore_post = sum(verschilscore * weight),
+    .groups = "drop"
+  ) |>
+  dplyr::mutate(facet_label = label_mean)
+
+# 2. Posterior median as ref value
+scores_post_med <- scores_orig |>
+  dplyr::mutate(
+    verschilscore_post = scale_verschilscore(
+      waarde, ref_value = ref_med, min = 0, max = max_sleutelsoorten
+    ),
+    facet_label = label_med
+  ) |>
+  dplyr::select(ID, waarde, verschilscore_post, facet_label)
+
+# 3. Posterior 2.5% quantile as ref value
+scores_post_q025 <- scores_orig |>
+  dplyr::mutate(
+    verschilscore_post = scale_verschilscore(
+      waarde, ref_value = ref_q025, min = 0, max = max_sleutelsoorten
+    ),
+    facet_label = label_q025
+  ) |>
+  dplyr::select(ID, waarde, verschilscore_post, facet_label)
+
+# 4. Posterior 97.5% quantile as ref value
+scores_post_q975 <- scores_orig |>
+  dplyr::mutate(
+    verschilscore_post = scale_verschilscore(
+      waarde, ref_value = ref_q975, min = 0, max = max_sleutelsoorten
+    ),
+    facet_label = label_q975
+  ) |>
+  dplyr::select(ID, waarde, verschilscore_post, facet_label)
+
+# Combine all 4 comparison scenarios in a logical order
+facet_levels <- c(label_mean, label_med, label_q025, label_q975)
+
+all_post <- dplyr::bind_rows(
+  scores_post_mean,
+  scores_post_med,
+  scores_post_q025,
+  scores_post_q975
+) |>
+  dplyr::mutate(facet_label = factor(facet_label, levels = facet_levels))
+
+# Define explicit factor levels so all categories stay in the legend
+status_levels <- c(
+  "Al gunstig",
+  "Verschuift naar gunstig",
+  "Blijft ongunstig"
+)
+
+# Join original scores with all 4 scenarios
+# (unaggregated plot-level data for boxplots)
+paired_all <- scores_orig |>
+  dplyr::select(ID, verschilscore_orig) |>
+  dplyr::left_join(all_post, by = "ID")
+
+boxplot_df <- paired_all |>
+  tidyr::pivot_longer(
+    cols = c(verschilscore_orig, verschilscore_post),
+    names_to = "type",
+    values_to = "verschilscore"
+  ) |>
+  dplyr::mutate(
+    type = factor(
+      type,
+      levels = c("verschilscore_orig", "verschilscore_post"),
+      labels = c(
+        paste0("Origineel\n(ref = ", ref_val_6510_hu, ")"),
+        "Aangepast"
+      )
+    )
+  )
+
+# Aggregate by species count (waarde) and facet for paired lines
+paired_shift_wide <- paired_all |>
+  dplyr::group_by(facet_label, waarde, verschilscore_orig,
+                  verschilscore_post) |>
+  dplyr::summarise(n_plots = dplyr::n(), .groups = "drop") |>
+  dplyr::mutate(
+    status_groep = factor(
+      dplyr::case_when(
+        verschilscore_orig >= 0 ~ "Al gunstig",
+        verschilscore_post >= 0 ~ "Verschuift naar gunstig",
+        TRUE ~ "Blijft ongunstig"
+      ),
+      levels = status_levels
+    )
+  )
+
+# Long format for paired lines and points
+paired_shift <- paired_shift_wide |>
+  tidyr::pivot_longer(
+    cols = c(verschilscore_orig, verschilscore_post),
+    names_to = "type",
+    values_to = "verschilscore"
+  ) |>
+  dplyr::mutate(
+    type = factor(
+      type,
+      levels = c("verschilscore_orig", "verschilscore_post"),
+      labels = c(
+        paste0("Origineel\n(ref = ", ref_val_6510_hu, ")"),
+        "Aangepast"
+      )
+    )
+  )
+
+# Midpoint labels showing exact number of plots above each line
+label_df <- paired_shift_wide |>
+  dplyr::mutate(
+    x_mid = 1.5,
+    y_mid = (verschilscore_orig + verschilscore_post) / 2,
+    label = paste0("n = ", n_plots)
+  )
+
+# Plot faceted paired lines with background boxplot and midpoint plot counts
+ggplot() +
+  geom_hline(yintercept = 0, linetype = "dashed", colour = "#555555") +
+  geom_boxplot(
+    data = boxplot_df,
+    aes(x = type, y = verschilscore, group = type),
+    width = 0.28,
+    fill = "grey90",
+    colour = "grey45",
+    alpha = 0.6,
+    outlier.shape = NA
+  ) +
+  geom_line(
+    data = paired_shift,
+    aes(
+      x = type,
+      y = verschilscore,
+      group = waarde,
+      colour = status_groep,
+      linewidth = n_plots
+    ),
+    alpha = 0.75,
+    show.legend = TRUE
+  ) +
+  geom_point(
+    data = paired_shift,
+    aes(
+      x = type,
+      y = verschilscore,
+      colour = status_groep,
+      size = n_plots
+    ),
+    alpha = 0.9,
+    show.legend = TRUE
+  ) +
+  geom_text(
+    data = label_df,
+    aes(x = x_mid, y = y_mid, label = label, colour = status_groep),
+    vjust = -0.8,
+    size = 3.0,
+    fontface = "bold",
+    show.legend = FALSE
+  ) +
+  facet_wrap(~ facet_label, ncol = 2) +
+  scale_linewidth_continuous(range = c(0.6, 3.5), name = "Aantal plots (n)") +
+  scale_size_continuous(range = c(1.5, 5), name = "Aantal plots (n)") +
+  scale_colour_manual(
+    values = c(
+      "Al gunstig" = "#1b7837",
+      "Verschuift naar gunstig" = "#1f78b4",
+      "Blijft ongunstig" = "#c04384"
+    ),
+    name = "Statusverschuiving",
+    drop = FALSE
+  ) +
+  scale_y_continuous(limits = c(-1, NA), breaks = seq(-1, 1, 0.25)) +
+  labs(
+    title = "Gepaarde verschuiving van de verschilscore",
+    x = NULL,
+    y = "Verschilscore (-1 tot +1)"
+  )
+```
+
