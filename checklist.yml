@@ -19,5 +19,8 @@ spelling:
   ignore:
   - .github
   - LICENSE.md
+  other:
+    en-GB:
+    - source/functions/scale_verschilscore.R
 pak: []
 gha_install: []
