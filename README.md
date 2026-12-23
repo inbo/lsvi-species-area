@@ -61,7 +61,7 @@ data/
 3. **Render het Quarto-document:** open het `.qmd`-bestand in de map `source/` en klik in RStudio op `Render`, of voer het volgende uit in de terminal vanuit de hoofdmap van het project:
 
 ```bash
-quarto render source/<jouw_bestandsnaam>.qmd
+quarto render source/verkenning_lsvi_6510_hu.qmd
 ```
 
 ## Structuur van de repository
