@@ -65,7 +65,7 @@ Concreet kent deze verkenning drie doelstellingen:
 
 Binnen de LSVI wordt de habitatkwaliteit op proefvlakniveau beoordeeld aan de hand van habitatspecifieke indicatoren, voorwaarden en referentiewaardes (zoals een minimumaantal sleutelsoorten).
 De oorspronkelijke referentiewaardes voor sleutelsoorten zijn opgesteld zonder strikte standaardisatie van de proefvlakgrootte.
-In het veld worden opnames echter uitgevoerd op vaste, relatief kleine standaardoppervlaktes: $9\text{ m}^2$ ($3 \times 3\text{ m}$) voor niet-boshabitats zoals graslanden, en $\approx 1018\text{ m}^2$ (cirkel met straal 18 m) voor boshabitats.
+In het veld worden opnames echter uitgevoerd op vaste, relatief kleine standaardoppervlaktes: $9\text{ m}^2$ ($3 \times 3\text{ m}$) voor niet-boshabitats zoals graslanden, en $256\text{ m}^2$ ($16 \times 16\text{ m}$) voor boshabitats (habitatcode start met 9).
 
 Omdat het waargenomen aantal soorten niet-lineair toeneemt met de oppervlakte, past op een klein standaardproefvlak maar een fractie van de totale soortenpool van een goed ontwikkeld perceel.
 Het toepassen van ongewijzigde referentiewaardes leidt daardoor tot een onderschatting van de habitatkwaliteit.
