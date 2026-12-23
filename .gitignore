@@ -30,7 +30,7 @@
 docs
 libs
 output
-LSVI_drempelwaarde_sleutelsoorten
+data
 renv/library
 !source/**/_extensions/**
 tests/testthat/_problems

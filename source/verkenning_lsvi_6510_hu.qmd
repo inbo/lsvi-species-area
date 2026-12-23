@@ -1,0 +1,1222 @@
+---
+title: "Verkenning oppervlakte-afhankelijke drempelwaardes voor sleutelsoorten in de LSVI"
+subtitle: "Pilootanalyse voor habitatsubtype 6510_hu"
+author: "Ward Langeraert"
+date: last-modified
+
+format:
+  html:
+    toc: true
+    toc-depth: 3
+    code-fold: show
+    embed-resources: true
+
+lang: nl
+
+editor_options: 
+  chunk_output_type: console
+---
+
+```{r}
+#| code-fold: true
+#| label: setup
+#| message: false
+#| warning: false
+# Load packages
+library(tidyverse)
+library(knitr)
+library(LSVI)
+library(git2rdata)
+
+# Work with Bayesian model output
+library(brms)
+library(posterior)
+
+library(INBOtheme)      # INBO corporate styling, palettes, and ggplot themes
+
+# Settings
+theme_set(theme_inbo(base_size = 12, transparent = TRUE))
+conflicted::conflicts_prefer(dplyr::filter)
+conflicted::conflicts_prefer(dplyr::pull)
+
+# Globals
+data_path <- here::here("data")
+dir.create(data_path, showWarnings = FALSE, recursive = TRUE)
+cache_path <- here::here("source", "cache")
+dir.create(cache_path, showWarnings = FALSE, recursive = TRUE)
+source_path <- here::here("source", "functions")
+
+source(file.path(source_path, "scale_verschilscore.R"))
+```
+
+# Doel
+
+In dit verkennende document onderzoeken we hoe de referentiewaarde voor de indicator **aantal sleutelsoorten** binnen de Lokale Staat van Instandhouding ([LSVI](https://github.com/inbo/LSVI)) gecorrigeerd kan worden voor de oppervlakte van het proefvlak.
+
+Concreet kent deze verkenning drie doelstellingen:
+
+1. **Dataverkenning en modelinspectie:** De beschikbare data en het verkennende `brms`-model (voorgesteld door Hans Van Calster voor piloothabitat `6510_hu`) inlezen en inspecteren.
+2. **Testen van de huidige LSVI-implementatie:** De standaard LSVI-berekening vergelijken met de voorlopige oppervlakte-gecorrigeerde implementatie uit *pull request* [inbo/LSVI#238](https://github.com/inbo/LSVI/pull/238).
+3. **Verkennen van modelonzekerheid:** Nagaan hoe we de volledige posterior distributie uit het `brms`-model kunnen meenemen bij het afleiden van nieuwe drempelwaardes en de bijhorende LSVI-beoordeling.
+
+# Methodiek
+
+## Context: oppervlakte-afhankelijkheid in de LSVI
+
+Binnen de LSVI wordt de habitatkwaliteit op proefvlakniveau beoordeeld aan de hand van habitatspecifieke indicatoren, voorwaarden en referentiewaardes (zoals een minimumaantal sleutelsoorten).
+De oorspronkelijke referentiewaardes voor sleutelsoorten zijn opgesteld zonder strikte standaardisatie van de proefvlakgrootte.
+In het veld worden opnames echter uitgevoerd op vaste, relatief kleine standaardoppervlaktes: $9\text{ m}^2$ ($3 \times 3\text{ m}$) voor niet-boshabitats zoals graslanden, en $256\text{ m}^2$ ($16 \times 16\text{ m}$) voor boshabitats (habitatcode start met 9).
+
+Omdat het waargenomen aantal soorten niet-lineair toeneemt met de oppervlakte, past op een klein standaardproefvlak maar een fractie van de totale soortenpool van een goed ontwikkeld perceel.
+Het toepassen van ongewijzigde referentiewaardes leidt daardoor tot een onderschatting van de habitatkwaliteit.
+Een oppervlakte-afhankelijke drempelwaarde is dan ook geen versoepeling van de kwaliteitsdoelen, maar een schaalcorrectie om de beoordeling op proefvlakniveau zuiver te maken.
+
+## Modellering via *species–area relationships* (SAR)
+
+Om de drempelwaarde te vertalen naar een specifieke proefvlakoppervlakte ($A$), wordt per habitatsubtype een *species–area relationship* (SAR) geschat volgens de klassieke machtsfunctie:
+
+<!-- spell-check: ignore:start -->
+
+$$
+S = cA^z \implies \log(S) = \log(c) + z\log(A)
+$$
+
+<!-- spell-check: ignore:end -->
+
+waarbij:
+
+- $S$ het aantal waargenomen sleutelsoorten is;
+- $A$ de oppervlakte van het proefvlak ($\text{m}^2$);
+- $\log(c)$ het intercept (het verwachte aantal soorten op log-schaal bij een eenheidsoppervlakte van $1\text{ m}^2$);
+- $z$ de helling is die aangeeft hoe sterk het aantal soorten toeneemt met de oppervlakte.
+
+In de voorlopige aanpak worden deze parameters per habitatsubtype geschat met Bayesiaanse kwantielregressie (`brms`) op een referentiedataset uit Nederland.
+In plaats van het gemiddelde te modelleren, richten we ons op de mediaan ($\tau = 0{,}50$).
+Dat betekent dat de geschatte SAR-curve de typische waarde weergeeft: bij een gegeven oppervlakte $A$ ligt de helft van de referentieproefvlakken onder deze curve en de andere helft erboven.
+In tegenstelling tot een klassieke regressie (die het gemiddelde schat) is de mediaan bovendien veel minder gevoelig voor extreme uitschieters (proefvlakken met uitzonderlijk weinig of veel sleutelsoorten).
+
+## Stappenplan in deze verkenning
+
+We werken deze verkenning in eerste instantie uit voor één piloothabitat (**`6510_hu`** — *soortenrijke glanshavergraslanden*) volgens onderstaande stappen:
+
+1. **Inlezen & verkennen van data en `brms`-output:** We laden het aangeleverde meetnetgegevens en `.Rds`-modelobject en de bijhorende parameters (`intercepts` en `zvalues`), controleren het gebruikte kwantiel en visualiseren de gefitte SAR-curve ten opzichte van de onderliggende observaties.
+
+2. **Repliceren van de puntgebaseerde correctie (`inbo/LSVI#238`):** We passen de bestaande rekenregel toe op `6510_hu` ($A = 9\text{ m}^2$):
+
+<!-- spell-check: ignore:start -->
+
+$$
+\text{Referentiewaarde}_{\text{corr}} = \min\Big(\lceil \exp(\log(c) + z \cdot \log(A)) \rceil,\; \text{Referentiewaarde}_{\text{orig}}\Big)
+$$
+
+<!-- spell-check: ignore:end -->
+
+   en vergelijken de resulterende LSVI-beoordeling met de ongewijzigde standaardberekening uit het `LSVI`-package.
+
+3. **Doorrekenen van posterior onzekerheid:** In plaats van enkel de puntschatting naar boven af te ronden met `ceiling()`, extraheren we de posterior draws uit het `brms`-model. We evalueren de geloofwaardigheidsintervallen rond de voorspelde drempelwaarde en vergelijken de LSVI beoordeling onder verschillende scenario's.
+
+# Data inlezen
+
+## Vegetatiedata (meetnet habitatkwaliteit)
+
+- Gegevens meetnet habitatkwaliteit voor grasland- en moerashabitattypen
+- Vegetatie-opname in 3x3 m plot ($9\text{ m}^2$) en structuurvariabelen in cirkelplot met straal 18 m ($\approx 1018\text{ m}^2$)
+
+```{r}
+#| code-fold: true
+data_habitat <- read_vc(
+  root = file.path(data_path, "grassland_marsh/input"),
+  file = "data_habitat_gr_bm"
+) %>%
+  # link_mhq is meetpunt id voor mhq (monitoring habitat quality)
+  select(ID, link_mhq, date, Habitattype)
+
+data_soorten_kenm <- read_vc(
+  root = file.path(data_path, "grassland_marsh/input"),
+  file = "data_soorten_kenm_gr_bm"
+)
+data_voorwaarden <- read_vc(
+  root = file.path(data_path, "grassland_marsh/input"),
+  file = "data_voorwaarden_gr_bm"
+)
+
+```
+
+Dataset aangepast aan inputvereisten voor LSVI-berekening via `LSVI`-package:
+
+  - `data_habitat`: geeft habitattype aan per meetpunt $\rightarrow$ bepaalt welke indicatoren berekend moeten worden en hoe die geëvalueerd worden
+  - `data_soorten_kenm`: soortensamenstelling en bedekking op basis waarvan indicatoren worden berekend (zoals aantal sleutelsoorten)
+  - `data_voorwaarden`: indicatoren die rechtstreeks worden ingeschat of opgemeten op terrein
+
+```{r}
+glimpse(data_habitat)
+glimpse(data_soorten_kenm)
+glimpse(data_voorwaarden)
+```
+
+## Modelobject `brms` (kwantielregressie `6510_hu`)
+
+Voorbeeldobject met gefitte `brms`-kwantielregressie voor habitatsubtype `6510_hu` (aangeleverd door Hans Van Calster).
+Opnames zonder sleutelsoorten ($S = 0$) zijn vooraf uit de trainingsdataset verwijderd vanwege de log-transformatie ($\log(S)$)
+
+```{r}
+# Get brms model object
+kr6510_hu <- readRDS(
+  file.path(data_path, "brms", "kwantregr_resultaten_6510_hu.rds")
+)
+brm6510_hu <- kr6510_hu$model[[1]]
+
+summary(brm6510_hu)
+```
+
+Visualisatie van de gefitte *species–area* relatie op de oorspronkelijke schaal ($S$, aantal sleutelsoorten):
+
+  - De modelvoorspellingen (`conditional_effects()`) en de ruwe observaties uit de trainingsdataset worden via `exp()` teruggetransformeerd van log-schaal naar aantallen sleutelsoorten
+  - De volle lijn en grijze band tonen respectievelijk de geschatte kwantielcurve en het 95%-geloofwaardigheidsinterval; de rode punten zijn de onderliggende opnames
+  - De verticale stippellijn duidt de standaard proefvlakgrootte voor graslanden aan ($3 \times 3\text{ m} = 9\text{ m}^2$)
+
+```{r}
+# Extract conditional effects and back-transform to original count scale
+ce_df <- conditional_effects(brm6510_hu)[[1]] |>
+  dplyr::mutate(
+    estimate_orig = exp(estimate__),
+    lower_orig = exp(lower__),
+    upper_orig = exp(upper__)
+  )
+
+# Extract raw observations from model object and back-transform response
+obs_df <- brm6510_hu$data |>
+  dplyr::mutate(
+    oppervlakte = .data[[all.vars(formula(brm6510_hu)$formula)[2]]],
+    soorten_orig = exp(.data[[all.vars(formula(brm6510_hu)$formula)[1]]])
+  )
+```
+
+> De curve ziet er niet uit als de klassieke *species–area* relatie omdat we de x-as transformeren zodat de figuur duidelijker is.
+
+```{r}
+#| code-fold: true
+#| message: false
+# Plot species-area relationship on the original species count scale
+ggplot() +
+  geom_point(
+    data = obs_df,
+    aes(x = oppervlakte, y = soorten_orig),
+    alpha = 0.4,
+    size = 2,
+    colour = "firebrick"
+  ) +
+  geom_ribbon(
+    data = ce_df,
+    aes(x = oppervlakte, ymin = lower_orig, ymax = upper_orig),
+    alpha = 0.2
+  ) +
+  geom_line(
+    data = ce_df,
+    aes(x = oppervlakte, y = estimate_orig),
+    linewidth = 1.2
+  ) +
+  # Highlight standard plot size: 3x3 m (9 m²)
+  geom_vline(
+    xintercept = 3 * 3,
+    linetype = "dashed",
+    colour = "#555555",
+    linewidth = 0.9
+  ) +
+  scale_x_log10(
+    breaks = c(1, 9, 25, 100, 256, 1000)
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, 100, 2)
+  ) +
+  labs(
+    title = "Species–area relatie voor sleutelsoorten (6510_hu)",
+    x = expression("Oppervlakte (" * m^2 * ", log-schaal)"),
+    y = "Aantal sleutelsoorten"
+  )
+
+```
+
+Voorspelling voor een standaard vegetatieproefvlak van $3 \times 3\text{ m}$ ($9\text{ m}^2$):
+
+  - `posterior_epred()` berekent de posterior distributie van het verwachte aantal sleutelsoorten bij $9\text{ m}^2$, waarna `exp()` de waarden terugzet naar de oorspronkelijke schaal
+  - `summarize_draws()` vat deze posterior verdeling samen (o.a. gemiddelde, mediaan en 95%-geloofwaardigheidsinterval `q5`–`q95`) zodat de onzekerheid rond de nieuwe drempelwaarde zichtbaar wordt
+
+```{r}
+# Generate posterior predictions on the original species count scale
+# for a standard 3x3 m vegetation plot (9 m²)
+nd <- data.frame(
+  plot_type = "Vegetation plot (3x3 m)",
+  oppervlakte = 3 * 3
+)
+
+# Extract posterior draws on the original species count scale
+epred_9m2 <- brms::posterior_epred(
+  object = brm6510_hu,
+  newdata = nd
+) |>
+  exp()
+
+# Summarize posterior distribution of the expected number of key species at 9 m²
+summary_9m2 <- posterior::summarize_draws(epred_9m2)[-1] |>
+  dplyr::bind_cols(nd) |>
+  dplyr::relocate(plot_type, oppervlakte)
+kable(summary_9m2, digits = 3)
+```
+
+# LSVI berekening
+
+## Verkenning indicatoren
+
+De LSVI-berekeningen nemen heel wat tijd in beslag.
+We selecteren habitattype `6510_hu` en nemen een subset uit de dataset (5 proefvlakken).
+
+```{r}
+select_habitattype <- "6510_hu"
+
+data_habitat_subset <- data_habitat %>%
+  filter(Habitattype == select_habitattype) %>%
+  head(5)
+data_soorten_kenm_subset <- data_soorten_kenm %>%
+  semi_join(data_habitat_subset, by = "ID")
+data_voorwaarden_subset <- data_voorwaarden %>%
+  semi_join(data_habitat_subset, by = "ID")
+```
+
+We maken een overzicht van de LSVI indicatoren voor `6510_hu`.
+
+```{r}
+# Connect with LSVI database
+maakConnectiePool()
+
+overzicht_lsvi <- geefInvoervereisten(
+  Kwaliteitsniveau = 1,
+  Habitattype = select_habitattype,
+  Versie = "Versie 3"
+)
+ref_val_6510_hu <- as.numeric(unique(
+  subset(overzicht_lsvi, Voorwaarde == "aantal sleutelsoorten")$Referentiewaarde
+))
+```
+
+```{r}
+overzicht_lsvi %>%
+  distinct(
+    Indicator, Voorwaarde, Referentiewaarde, Beoordeling
+  ) %>%
+  arrange(Indicator) %>%
+  kable()
+```
+
+De referentiewaarde voor aantal sleutelsoorten in `6510_hu` ligt op `r ref_val_6510_hu`.
+Het gaat om de volgende soorten:
+
+```{r}
+soortenlijst <- geefSoortenlijst(Habitattype =  select_habitattype) %>%
+  filter(Versie == "Versie 3") # Altijd versie 3 gebruiken
+
+soortenlijst %>%
+  filter(Omschrijving == "sleutelsoorten") %>%
+  select(Habitatsubtype, Omschrijving, NedNaam, WetNaam) %>%
+  arrange(NedNaam) %>%
+  kable()
+```
+
+## Standaard LSVI-berekening
+
+De functie `berekenLSVIbasis()` berekent de Lokale Staat van Instandhouding op opnameniveau (`ID`) op basis van de aangeleverde habitat-, voorwaarden- en soortengegevens:
+
+- **`Versie = "Versie 3"` & `Kwaliteitsniveau = 1`:** Evalueert de indicatoren volgens de meest recente LSVI-versie voor het onderscheid tussen *gunstig* (`TRUE`) en *ongunstig* (`FALSE`).
+- **Uitvoerstructuur:** Geeft een lijst met vier tabellen terug, gaande van de globale beoordeling per opname tot de resultaten per criterium, per indicator en op het meest gedetailleerde voorwaardeniveau.
+- **Beoordeling & verschilscore:** Per voorwaarde toetst de functie de geobserveerde `Waarde` aan de `Referentiewaarde` (`Status_voorwaarde`) en berekent ze een herschaalde `Verschilscore` tussen $-1$ (ongunstig) en $+1$ (gunstig).
+
+```{r}
+lsvi_result <- berekenLSVIbasis(
+  Versie = "Versie 3",
+  Kwaliteitsniveau = 1,
+  Data_habitat = data_habitat_subset,
+  Data_voorwaarden = data_voorwaarden_subset,
+  Data_soortenKenmerken = data_soorten_kenm_subset
+)
+```
+
+### 1. Detailniveau
+
+- Bevat de ruwe resultaten per opname (`ID`) en per individuele voorwaarde binnen elke indicator (hier gefilterd op `"aantal sleutelsoorten"`).
+- Toont voor elk meetpunt de berekende of gemeten `Waarde` tegenover de standaard `Referentiewaarde` uit de LSVI-databank, de resulterende beoordeling (`Status_voorwaarde`) en de herschaalde `Verschilscore`.
+
+```{r}
+# Extract detailed results per condition and recording
+lsvi_result_detail <- lsvi_result$Resultaat_detail
+
+lsvi_result_detail %>%
+  select(
+    ID, Habitattype, Indicator, Voorwaarde, Waarde, Referentiewaarde,
+    Status_voorwaarde, Verschilscore
+  ) %>%
+  filter(Voorwaarde == "aantal sleutelsoorten") %>%
+  kable()
+```
+
+### 2. Indicatorniveau
+
+- Aggregeert de onderliggende voorwaarden per indicator (`Resultaat_indicator`) voor elke opname (hier gefilterd op `"sleutelsoorten"`).
+- Geeft weer welke specifieke indicatoren al dan niet gunstig scoren (`Status_indicator`), wat helpt om te zien welke indicator het eindoordeel doet kantelen.
+
+```{r}
+# Extract results per criterion and per indicator
+lsvi_result_indicator <- lsvi_result$Resultaat_indicator
+
+lsvi_result_indicator %>%
+  select(
+    ID, Habitattype, Criterium, Indicator, Status_indicator, Verschilscore
+  ) %>%
+  filter(Indicator == "sleutelsoorten") %>%
+  kable()
+```
+
+Er is binnen de indicator "sleutelsoorten" slechts 1 voorwaarde, dus dit verschilt niet met detailniveau.
+Dit geldt niet voor alle habitattypes:
+
+```{r}
+habitat_types <- unique(data_habitat$Habitattype)
+out_list <- vector(mode = "list", length = length(habitat_types))
+
+for (i in seq_along(habitat_types)) {
+  habitat_type <- habitat_types[i]
+  overzicht_lsvi <- geefInvoervereisten(
+    Kwaliteitsniveau = 1,
+    Habitattype = habitat_type,
+    Versie = "Versie 3"
+  )
+  df <- overzicht_lsvi %>%
+    distinct(Habitattype, Indicator, Voorwaarde)
+
+  out_list[[i]] <- df
+}
+
+bind_rows(out_list) %>%
+  filter(Indicator == "sleutelsoorten") %>%
+  distinct() %>%
+  arrange(Habitattype, Voorwaarde) %>%
+  mutate(
+    `Aantal voorwaarden` = n(),
+    .by = c("Habitattype", "Indicator")
+  ) %>%
+  kable()
+```
+
+### 3. Criteriumniveau
+
+- Aggregeert de onderliggende voorwaarden per overkoepelend criterium (`Resultaat_criterium`) voor elke opname (hier gefilterd op `"Vegetatie"` (bevat criterium sleutelsoorten)).
+- Aggregatie via minimum van scores (`min`) of harmonisch gemiddelde (`harm`).
+- Geeft weer welke specifieke criteria al dan niet gunstig scoren (`Status_criterium`), wat helpt om te zien welk criterium het eindoordeel doet kantelen.
+
+```{r}
+# Extract results per criterion and per indicator
+lsvi_result_criterium <- lsvi_result$Resultaat_criterium
+
+lsvi_result_criterium %>%
+  select(
+    ID, Habitattype, Criterium, Status_criterium, starts_with("Index")
+  ) %>%
+  filter(Criterium == "Vegetatie") %>%
+  kable()
+```
+
+### 4. Globaal niveau
+
+- Combineert alle indicatoren per meetpunt (`ID`) tot één globaal eindoordeel (`Status`: `TRUE` = gunstig, `FALSE` = ongunstig) volgens de standaard `1-out-all-out`-aggregatiemethode (gunstig enkel wanneer alle indicatoren gunstig zijn).
+- Bevat daarnaast de drie globale biotische indices (`Index_min_min`, `Index_min_harm`, `Index_harm_harm`) tussen $-1$ en $+1$, waarbij de naamgeving aangeeft of op criterium- en globaal niveau telkens het minimum (`min`) of het harmonisch gemiddelde (`harm`) werd gebruikt.
+
+```{r}
+# Extract global assessment per recording
+lsvi_result_globaal <- lsvi_result$Resultaat_globaal
+
+lsvi_result_globaal %>%
+  select(
+    ID, Habitattype, Status, Index_min_min, Index_min_harm, Index_harm_harm
+  ) %>%
+  kable()
+```
+
+### 5. Aggregatie op habitatniveau
+
+- `berekenLSVIbasis()` berekent de LSVI per individueel meetpunt (`ID`). Om het effect van een aangepaste drempelwaarde op het niveau van het volledige habitattype te evalueren, kan `Resultaat_globaal` gegroepeerd worden over alle opnames van het habitattype heen.
+- Bijvoorbeeld het aandeel gunstige opnames (waarvoor in de Habitatrichtlijnrapportage 75% als drempel geldt).
+
+## Discussie
+
+De uitvoer van `berekenLSVIbasis()` bevat veel dimensies: meerdere aggregatieniveaus (`detail`, `indicator`, `criterium`, `globaal`), twee aggregatiemethodes voor de globale status (`"1-out-all-out"` vs. `"RapportageHR"`), drie biotische indices (`min` vs. `harm`) en de verdere opschaling van meetpunt- naar habitatniveau.
+
+In deze verkennende fase gaan we bewust focussen op het detailniveau voor de voorwaarde `"aantal sleutelsoorten"`.
+Daar zien we immers het meest directe effect van een oppervlakte-afhankelijke drempelwaarde op `Status_voorwaarde` en `Verschilscore`, zonder dat andere indicatoren of aggregatieregels het beeld vertroebelen.
+
+# Oppervlakte-afhankelijke drempelwaarde voor sleutelsoorten
+## Posterior verdeling drempelwaarde sleutelsoorten
+
+De schatting op basis van het model is duidelijk lager dan de oorspronkelijke referentiewaarde.
+We kijken naar de posterior mediaan en 95 % geloofwaardigheidsinterval.
+
+```{r}
+# Use posterior summaries
+pred_9m2 <- data.frame(
+  oppervlakte = 9,
+  lower = quantile(epred_9m2[, 1], probs = 0.025, na.rm = TRUE, names = FALSE),
+  estimate = median(epred_9m2[, 1], na.rm = TRUE, names = FALSE),
+  upper = quantile(epred_9m2[, 1], probs = 0.975, na.rm = TRUE, names = FALSE)
+)
+```
+
+```{r}
+#| code-fold: true
+# Prepare label dataframe for the horizontal lines at 9 m²
+labels_9m2 <- data.frame(
+  x = min(obs_df$oppervlakte, na.rm = TRUE),
+  y = c(pred_9m2$lower, pred_9m2$estimate, pred_9m2$upper),
+  label = c(
+    sprintf("Ondergrens: %.2f", pred_9m2$lower),
+    sprintf("Schatting: %.2f", pred_9m2$estimate),
+    sprintf("Bovengrens: %.2f", pred_9m2$upper)
+  ),
+  colour = c("#1f78b4", "#000000", "#1f78b4")
+)
+
+# Plot species-area relationship on the original species count scale
+ggplot() +
+  geom_point(
+    data = obs_df,
+    aes(x = oppervlakte, y = soorten_orig),
+    alpha = 0.4,
+    size = 2,
+    colour = "firebrick"
+  ) +
+  geom_ribbon(
+    data = ce_df,
+    aes(x = oppervlakte, ymin = lower_orig, ymax = upper_orig),
+    alpha = 0.2
+  ) +
+  geom_line(
+    data = ce_df,
+    aes(x = oppervlakte, y = estimate_orig),
+    linewidth = 1.2
+  ) +
+  # Highlight standard plot size: 3x3 m (9 m²)
+  geom_vline(
+    xintercept = 9,
+    linetype = "dashed",
+    colour = "#555555",
+    linewidth = 0.9
+  ) +
+  # Original reference threshold line
+  geom_hline(
+    yintercept = ref_val_6510_hu,
+    linetype = "dashed",
+    colour = "#555555",
+    linewidth = 0.9
+  ) +
+  # Dutch annotation for the original reference threshold
+  annotate(
+    "text",
+    x = min(obs_df$oppervlakte, na.rm = TRUE),
+    y = ref_val_6510_hu,
+    label = paste0("Oorspronkelijke referentiewaarde (", ref_val_6510_hu, ")"),
+    hjust = 0,
+    vjust = -0.6,
+    colour = "#555555",
+    size = 3.5,
+    fontface = "bold"
+  ) +
+  # Horizontal segments from left edge to 9 m² intersection
+  geom_segment(
+    data = labels_9m2,
+    aes(x = x, xend = 9, y = y, yend = y, colour = colour),
+    linetype = "dotted",
+    linewidth = 0.8
+  ) +
+  # Points at the intersections on the 9 m² vertical line
+  geom_point(
+    data = labels_9m2,
+    aes(x = 9, y = y, colour = colour),
+    size = 2.5
+  ) +
+  # Dutch text labels for lower, estimate, and upper at 9 m²
+  geom_text(
+    data = labels_9m2,
+    aes(x = x, y = y, label = label, colour = colour),
+    hjust = 0,
+    vjust = -0.4,
+    size = 3.3,
+    fontface = "bold"
+  ) +
+  scale_colour_identity() +
+  scale_x_log10(
+    breaks = c(1, 9, 25, 100, 256, 1000)
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, 100, 2)
+  ) +
+  labs(
+    title = "Species–area relatie voor sleutelsoorten",
+    x = expression("Oppervlakte (" * m^2 * ", log-schaal)"),
+    y = "Aantal sleutelsoorten"
+  )
+```
+
+De volledige posterior distributie ligt onder de oorspronkelijke referentiewaarde.
+
+```{r}
+# Evaluate the resulting integer threshold across posterior draws
+threshold_df <- tibble::tibble(
+  draw = seq_along(epred_9m2),
+  expected_S = epred_9m2[, 1],
+  thresh_ceiling = pmin(ceiling(epred_9m2[, 1]), ref_val_6510_hu),
+  diff_thresh = ref_val_6510_hu - thresh_ceiling,
+)
+```
+
+```{r}
+#| code-fold: true
+# Compute posterior summary statistics (median and 95% credible interval)
+hist_stats <- tibble::tibble(
+  stat = c("Ondergrens", "Schatting", "Bovengrens"),
+  value = c(
+    quantile(threshold_df$expected_S, probs = 0.025, na.rm = TRUE),
+    median(threshold_df$expected_S, na.rm = TRUE),
+    quantile(threshold_df$expected_S, probs = 0.975, na.rm = TRUE)
+  ),
+  colour = c("#1f78b4", "#000000", "#1f78b4"),
+  linetype = c("dotted", "solid", "dotted")
+) |>
+  dplyr::mutate(
+    label = sprintf("%s:\n%.2f", stat, value)
+  )
+
+# Plot histogram of posterior expected number of key species at 9 m²
+ggplot(threshold_df, aes(x = expected_S)) +
+  geom_histogram(
+    bins = 30,
+    fill = "firebrick",
+    colour = "white"
+  ) +
+  # Vertical lines for lower bound, estimate (median), and upper bound
+  geom_vline(
+    data = hist_stats,
+    aes(xintercept = value, colour = colour, linetype = linetype),
+    linewidth = 0.9
+  ) +
+  # Dutch text labels placed above the histogram bars
+  geom_label(
+    data = hist_stats,
+    aes(x = value, y = Inf, label = label, colour = colour),
+    vjust = 1.2,
+    hjust = 0.5,
+    size = 3.3,
+    fontface = "bold"
+  ) +
+  # Highlight original reference threshold
+  geom_vline(
+    xintercept = ref_val_6510_hu,
+    linetype = "dashed",
+    colour = "#555555",
+    linewidth = 0.9
+  ) +
+  annotate(
+    "label",
+    x = ref_val_6510_hu,
+    y = Inf,
+    label = paste0("Referentie: ", ref_val_6510_hu),
+    vjust = 1.2,
+    hjust = 0.5,
+    size = 3.3,
+    fontface = "bold",
+    colour = "#555555",
+    fill = "white",
+    linewidth = 0.3
+  ) +
+  scale_colour_identity() +
+  scale_linetype_identity() +
+  scale_y_continuous(
+    expand = expansion(mult = c(0, 0.18))
+  ) +
+  scale_x_continuous(
+    expand = expansion(mult = c(0, 0.1))
+  ) +
+  labs(
+    title = "Posterior verdeling van het verwachte aantal sleutelsoorten",
+    x = "Verwacht aantal sleutelsoorten (S)",
+    y = "Aantal posterior draws"
+  )
+```
+
+Als we naar boven afronden, krijgen we een categorische verdeling.
+
+```{r}
+# Summarize proportion and count of posterior draws per integer threshold
+threshold_summary <- threshold_df |>
+  dplyr::count(thresh_ceiling, diff_thresh) |>
+  dplyr::mutate(
+    prop = n / sum(n),
+    label = sprintf("%.1f%%\n(n = %d)", prop * 100, n),
+    diff_label = ifelse(
+      diff_thresh == 0,
+      "Geen verschil (0)",
+      paste0("-", diff_thresh, " soort(en)")
+    )
+  )
+```
+
+```{r}
+#| code-fold: true
+# Plot bar chart of adjusted thresholds colored by difference
+ggplot(
+  threshold_summary,
+  aes(x = factor(thresh_ceiling), y = prop, fill = factor(diff_thresh))
+) +
+  geom_col(colour = "white") +
+  geom_text(
+    aes(label = label),
+    vjust = -0.35,
+    size = 3.5,
+    fontface = "bold"
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent(accuracy = 1),
+    expand = expansion(mult = c(0, 0.18))
+  ) +
+  scale_fill_brewer(
+    palette = "YlOrRd",
+    direction = 1,
+    name = paste0("Verschil t.o.v.\nreferentie (", ref_val_6510_hu, ")"),
+    labels = setNames(threshold_summary$diff_label,
+                      threshold_summary$diff_thresh)
+  ) +
+  labs(
+    title = "Verdeling van de afgeronde drempelwaarde voor sleutelsoorten",
+    x = "Aangepaste drempelwaarde (aantal sleutelsoorten)",
+    y = "Aandeel posterior draws"
+  ) +
+  theme_minimal(base_size = 12) +
+  theme(
+    panel.grid.major.x = element_blank(),
+    legend.position = "right"
+  )
+```
+
+## Effect op de LSVI-beoordeling
+
+In plaats van enkel een subset te gebruiken, berekenen we `berekenLSVIbasis()` voor alle proefvlakken van `6510_hu` en koppelen we de volledige posterior verdeling van de aangepaste drempelwaarde (`threshold_df$thresh_ceiling`) aan de geobserveerde aantallen sleutelsoorten.
+Per proefvlak (`ID`) berekenen we voor elke posterior draw of het waargenomen aantal sleutelsoorten (`Waarde`) voldoet aan de gecorrigeerde drempelwaarde (`Waarde >= thresh_ceiling`).
+
+```{r}
+#| message: false
+#| code-fold: true
+# Select ALL plots for habitat subtype 6510_hu
+data_habitat_all <- data_habitat |>
+  dplyr::filter(Habitattype == select_habitattype)
+
+data_soorten_kenm_all <- data_soorten_kenm |>
+  dplyr::semi_join(data_habitat_all, by = "ID")
+
+data_voorwaarden_all <- data_voorwaarden |>
+  dplyr::semi_join(data_habitat_all, by = "ID")
+
+# Run standard LSVI calculation on all 6510_hu plots
+file_lsvi_6510_hu <- file.path(cache_path, "lsvi_6510_hu.rds")
+if (file.exists(file_lsvi_6510_hu)) {
+  message("Loading cached LSVI results from: ", file_lsvi_6510_hu)
+  lsvi_result_all <- readRDS(file_lsvi_6510_hu)
+} else {
+  message("Running berekenLSVIbasis() for all 6510_hu plots ...")
+  lsvi_result_all <- berekenLSVIbasis(
+    Versie = "Versie 3",
+    Kwaliteitsniveau = 1,
+    Data_habitat = data_habitat_all,
+    Data_voorwaarden = data_voorwaarden_all,
+    Data_soortenKenmerken = data_soorten_kenm_all
+  )
+  saveRDS(lsvi_result_all, file = file_lsvi_6510_hu)
+}
+
+# Extract observed key species count per plot from LSVI detail table
+detail_sleutelsoorten <- lsvi_result_all$Resultaat_detail |>
+  dplyr::filter(Voorwaarde == "aantal sleutelsoorten") |>
+  dplyr::mutate(
+    waarde_num = as.numeric(Waarde),
+    ref_orig = as.numeric(Referentiewaarde),
+    status_orig = Status_voorwaarde,
+    verschilscore_orig = Verschilscore
+  ) |>
+  dplyr::select(
+    ID, habitattype = Habitattype, waarde_num, ref_orig, status_orig,
+    verschilscore_orig
+  )
+
+# Cross-join every plot with all posterior draws of the adjusted threshold
+# so each plot is evaluated against every possible threshold from the brms model
+posterior_eval <- tidyr::crossing(
+  detail_sleutelsoorten,
+  threshold_df |> dplyr::select(draw, expected_S, thresh_ceiling, diff_thresh)
+) |>
+  dplyr::mutate(
+    # Check whether the observed species count meets the adjusted threshold
+    # in each individual posterior draw (TRUE = favorable, FALSE = unfavorable)
+    status_corr = waarde_num >= thresh_ceiling,
+    # Raw difference vs. original threshold
+    # (negative = short of target, >= 0 = meets target)
+    raw_diff_orig = waarde_num - ref_orig,
+    # Raw difference vs. adjusted threshold in this posterior draw
+    raw_diff_corr = waarde_num - thresh_ceiling,
+    # Shift in raw difference caused by lowering the threshold
+    # (mathematically equals ref_orig - thresh_ceiling, i.e. diff_thresh)
+    shift_raw_diff = raw_diff_corr - raw_diff_orig
+  )
+
+# Summarize posterior evaluation across all draws per plot (ID)
+plot_eval_summary <- posterior_eval |>
+  dplyr::group_by(
+    ID, habitattype, waarde_num, ref_orig, status_orig, verschilscore_orig
+  ) |>
+  dplyr::summarise(
+    # Median of the rounded adjusted threshold across posterior draws
+    thresh_median = median(thresh_ceiling),
+    # Posterior probability of favorable status (proportion of TRUE draws)
+    prob_gunstig = mean(status_corr),
+    # Original raw difference (constant within each plot)
+    raw_diff_orig = dplyr::first(raw_diff_orig),
+    # Mean and 90% credible interval (5th–95th percentile) of the
+    # adjusted raw difference
+    mean_raw_diff_corr = mean(raw_diff_corr),
+    q05_raw_diff_corr = quantile(raw_diff_corr, probs = 0.05),
+    q95_raw_diff_corr = quantile(raw_diff_corr, probs = 0.95),
+    # Average gain in raw species difference relative to the original threshold
+    mean_shift = mean(shift_raw_diff),
+    .groups = "drop"
+  )
+```
+
+In onderstaande tabel vatten we de `r nrow(plot_eval_summary)` onderzochte proefvlakken van `6510_hu` samen per transitiecategorie:
+
+- **Al gunstig (oorspronkelijk):** geen enkel proefvlak haalde de oorspronkelijke referentiewaarde van `r ref_val_6510_hu` sleutelsoorten.
+- **Verschuift zeker naar gunstig:** geen enkel proefvlak haalt in 100% van de posterior draws de gecorrigeerde drempelwaarde.
+- **Grijze zone:** voor deze proefvlakken hangt de beoordeling (`gunstig` vs. `ongunstig`) af van welke posterior draw uit het `brms`-model wordt genomen. De modelonzekerheid over de gecorrigeerde drempelwaarde beïnvloedt hier dus rechtstreeks de LSVI-status.
+- **Blijft zeker ongunstig:** het overgrote deel van de proefvlakken blijft ook na oppervlaktecorrectie in alle posterior draws onder de drempelwaarde.
+
+```{r}
+#| code-fold: true
+# Define all transition categories in logical order
+categorie_levels <- c(
+  "Al gunstig (oorspronkelijk)",
+  "Verschuift zeker naar gunstig (100%)",
+  "Grijze zone (0% < kans < 100%)",
+  "Blijft zeker ongunstig (0%)"
+)
+
+# Summarize results grouped by status transition category (keeping zero counts)
+status_transition_summary <- plot_eval_summary |>
+  dplyr::mutate(
+    categorie = dplyr::case_when(
+      status_orig ~ "Al gunstig (oorspronkelijk)",
+      prob_gunstig == 1 ~ "Verschuift zeker naar gunstig (100%)",
+      prob_gunstig > 0 & prob_gunstig < 1 ~ "Grijze zone (0% < kans < 100%)",
+      prob_gunstig == 0 ~ "Blijft zeker ongunstig (0%)"
+    ),
+    categorie = factor(categorie, levels = categorie_levels)
+  ) |>
+  dplyr::count(categorie, .drop = FALSE) |>
+  dplyr::mutate(aandeel_pct = (n / sum(n)) * 100)
+
+kable(status_transition_summary, digits = 1)
+```
+
+We groeperen de proefvlakken op basis van hun waargenomen aantal sleutelsoorten (`waarde_num`).
+De hoogte van elke balk toont de posterior kans op een gunstige status voor dat aantal soorten, terwijl het label boven elke balk het aantal proefvlakken (`n`) weergeeft. De kleur duidt de oorspronkelijke beoordeling (`status_orig` bij referentiewaarde `r ref_val_6510_hu`) aan.
+
+```{r}
+#| code-fold: true
+# Count plots per original status
+n_ongunstig <- sum(!plot_eval_summary$status_orig, na.rm = TRUE)
+n_gunstig <- sum(plot_eval_summary$status_orig, na.rm = TRUE)
+
+# Define dynamic factor labels with the number of plots in each original status
+label_ongunstig <- paste0("Ongunstig (", n_ongunstig, ")")
+label_gunstig <- paste0("Gunstig (", n_gunstig, ")")
+
+# Aggregate per observed species count with explicit Dutch status factor levels
+species_count_summary <- plot_eval_summary |>
+  dplyr::mutate(
+    status_orig = factor(
+      dplyr::if_else(status_orig, label_gunstig, label_ongunstig),
+      levels = c(label_ongunstig, label_gunstig)
+    )
+  ) |>
+  dplyr::group_by(waarde_num, status_orig) |>
+  dplyr::summarise(
+    n_plots = dplyr::n(),
+    prob_gunstig = dplyr::first(prob_gunstig),
+    .groups = "drop"
+  )
+
+# Plot posterior probability of favorable status by observed key species count
+ggplot(
+  species_count_summary,
+  aes(x = factor(waarde_num), y = prob_gunstig, fill = status_orig)
+) +
+  geom_col(width = 0.7, colour = "white", show.legend = TRUE) +
+  geom_text(
+    aes(label = sprintf("n = %d\n(%.1f%%)", n_plots, prob_gunstig * 100)),
+    vjust = -0.25,
+    size = 3.2,
+    fontface = "bold"
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent(accuracy = 1),
+    limits = c(0, 1.2),
+    breaks = seq(0, 1, 0.25)
+  ) +
+  scale_fill_manual(
+    values = setNames(c("#c04384", "#1b7837"),
+                      c(label_ongunstig, label_gunstig)),
+    name = paste0("Oorspronkelijke status\n(ref = ", ref_val_6510_hu, ")"),
+    drop = FALSE
+  ) +
+  labs(
+    title = "Kans op gunstige status per aantal sleutelsoorten",
+    x = "Waargenomen aantal sleutelsoorten (S)",
+    y = "Posterior kans op gunstige status"
+  )
+```
+
+Onderstaande figuur vergelijkt de proportie gunstige en ongunstige proefvlakken (links, berekend t.o.v. de standaard referentiewaarde van `r ref_val_6510_hu` sleutelsoorten) met vier scenario's op basis van de posterior verdeling van de oppervlakte-gecorrigeerde drempelwaarde (rechts):
+
+- **Posterior gemiddelde:** voor elke mogelijke gehele drempelwaarde wordt eerst de herschaalde verschilscore berekend, waarna het gemiddelde over alle posterior draws wordt genomen (rekening houdend met de kans op elke drempelwaarde). De vermelde `ref` is het gemiddelde van `thresh_ceiling`.
+- **Posterior mediaan:** de verschilscore wanneer de mediaan van `thresh_ceiling` als vaste gehele drempelwaarde wordt gebruikt.
+- **Posterior 2.5% en 97.5%:** de onder- en bovengrens van het 95%-geloofwaardigheidsinterval rond `thresh_ceiling`, als respectievelijk het meest soepele en het strengste scenario.
+
+```{r}
+#| code-fold: true
+
+# Calculate maximum number of key species in the reference list
+max_sleutelsoorten <- soortenlijst %>%
+  filter(Omschrijving == "sleutelsoorten") %>%
+  nrow()
+
+# Precompute scaled verschilscore for each unique integer threshold
+unique_thresh <- sort(unique(threshold_df$thresh_ceiling))
+scores_by_thresh <- map(unique_thresh, function(r) {
+  lsvi_result_all$Resultaat_detail |>
+    dplyr::filter(Voorwaarde == "aantal sleutelsoorten") |>
+    dplyr::mutate(
+      ID = ID,
+      waarde = as.numeric(Waarde),
+      thresh_ceiling = r,
+      verschilscore = scale_verschilscore(
+        waarde, ref_value = r, min = 0, max = max_sleutelsoorten
+      ),
+      .keep = "none"
+    )
+}) %>%
+  list_rbind()
+
+# Weight each threshold by its posterior probability in threshold_df
+thresh_weights <- threshold_df |>
+  dplyr::count(thresh_ceiling) |>
+  dplyr::mutate(weight = n / sum(n))
+
+# Original scores (ref = 7)
+scores_orig <- lsvi_result_all$Resultaat_detail |>
+  dplyr::filter(Voorwaarde == "aantal sleutelsoorten") |>
+  dplyr::mutate(
+    ID = ID,
+    waarde = as.numeric(Waarde),
+    verschilscore_orig = Verschilscore,
+    .keep = "none"
+  )
+
+# Compute summary reference values from threshold_df
+ref_mean <- mean(threshold_df$thresh_ceiling)
+ref_q025 <- as.integer(quantile(threshold_df$thresh_ceiling, probs = 0.025,
+                                names = FALSE))
+ref_med  <- as.integer(median(threshold_df$thresh_ceiling))
+ref_q975 <- as.integer(quantile(threshold_df$thresh_ceiling, probs = 0.975,
+                                names = FALSE))
+
+# Define clean facet labels including the reference value
+label_mean <- sprintf("Posterior gemiddelde (ref = %.2f)", ref_mean)
+label_med  <- paste0("Posterior mediaan (ref = ", ref_med, ")")
+label_q025 <- paste0("Posterior 2.5% (ref = ", ref_q025, ")")
+label_q975 <- paste0("Posterior 97.5% (ref = ", ref_q975, ")")
+
+# 1. Posterior-weighted mean verschilscore per plot
+scores_post_mean <- scores_by_thresh |>
+  dplyr::left_join(thresh_weights, by = "thresh_ceiling") |>
+  dplyr::group_by(ID, waarde) |>
+  dplyr::summarise(
+    verschilscore_post = sum(verschilscore * weight),
+    .groups = "drop"
+  ) |>
+  dplyr::mutate(facet_label = label_mean)
+
+# 2. Posterior median as ref value
+scores_post_med <- scores_orig |>
+  dplyr::mutate(
+    verschilscore_post = scale_verschilscore(
+      waarde, ref_value = ref_med, min = 0, max = max_sleutelsoorten
+    ),
+    facet_label = label_med
+  ) |>
+  dplyr::select(ID, waarde, verschilscore_post, facet_label)
+
+# 3. Posterior 2.5% quantile as ref value
+scores_post_q025 <- scores_orig |>
+  dplyr::mutate(
+    verschilscore_post = scale_verschilscore(
+      waarde, ref_value = ref_q025, min = 0, max = max_sleutelsoorten
+    ),
+    facet_label = label_q025
+  ) |>
+  dplyr::select(ID, waarde, verschilscore_post, facet_label)
+
+# 4. Posterior 97.5% quantile as ref value
+scores_post_q975 <- scores_orig |>
+  dplyr::mutate(
+    verschilscore_post = scale_verschilscore(
+      waarde, ref_value = ref_q975, min = 0, max = max_sleutelsoorten
+    ),
+    facet_label = label_q975
+  ) |>
+  dplyr::select(ID, waarde, verschilscore_post, facet_label)
+
+# Combine all 4 comparison scenarios in a logical order
+facet_levels <- c(label_mean, label_med, label_q025, label_q975)
+
+all_post <- dplyr::bind_rows(
+  scores_post_mean,
+  scores_post_med,
+  scores_post_q025,
+  scores_post_q975
+) |>
+  dplyr::mutate(facet_label = factor(facet_label, levels = facet_levels))
+
+# Define explicit factor levels so all categories stay in the legend
+status_levels <- c(
+  "Al gunstig",
+  "Verschuift naar gunstig",
+  "Blijft ongunstig"
+)
+
+# Join original scores with all 4 scenarios
+# (unaggregated plot-level data for boxplots)
+paired_all <- scores_orig |>
+  dplyr::select(ID, verschilscore_orig) |>
+  dplyr::left_join(all_post, by = "ID")
+
+boxplot_df <- paired_all |>
+  tidyr::pivot_longer(
+    cols = c(verschilscore_orig, verschilscore_post),
+    names_to = "type",
+    values_to = "verschilscore"
+  ) |>
+  dplyr::mutate(
+    type = factor(
+      type,
+      levels = c("verschilscore_orig", "verschilscore_post"),
+      labels = c(
+        paste0("Origineel\n(ref = ", ref_val_6510_hu, ")"),
+        "Aangepast"
+      )
+    )
+  )
+
+# Calculate proportion and count of Gunstig vs. Ongunstig per facet and type
+prop_df <- boxplot_df |>
+  dplyr::mutate(
+    status = factor(
+      dplyr::if_else(verschilscore >= 0, "Gunstig", "Ongunstig"),
+      levels = c("Gunstig", "Ongunstig")
+    )
+  ) |>
+  dplyr::count(facet_label, type, status, .drop = FALSE) |>
+  dplyr::group_by(facet_label, type) |>
+  dplyr::mutate(
+    prop = n / sum(n),
+    label = dplyr::if_else(
+      prop >= 0.1,
+      sprintf("%.1f%%\n(n = %d)", prop * 100, n),
+      ""
+    )
+  ) |>
+  dplyr::ungroup()
+```
+
+```{r}
+#| code-fold: true
+#| fig.width: 6
+#| fig.height: 6
+# Stacked bar plot showing proportions per facet
+ggplot(prop_df, aes(x = type, y = prop, fill = status)) +
+  geom_col(width = 0.65, colour = "white") +
+  geom_text(
+    aes(label = label),
+    position = position_stack(vjust = 0.5),
+    colour = "white",
+    fontface = "bold",
+    size = 3.2
+  ) +
+  facet_wrap(~ facet_label, ncol = 2) +
+  scale_y_continuous(
+    labels = scales::label_percent(accuracy = 1),
+    expand = expansion(mult = c(0, 0.03))
+  ) +
+  scale_fill_manual(
+    values = c("Gunstig" = "#1b7837", "Ongunstig" = "#c04384"),
+    name = "Status",
+    drop = FALSE
+  ) +
+  labs(
+    title = "Proportie gunstige en ongunstige proefvlakken",
+    x = NULL,
+    y = "Aandeel proefvlakken"
+  ) +
+  theme(
+    panel.grid.major.x = element_blank(),
+    legend.position = "bottom"
+  )
+```
+
+Onderstaande figuur vergelijkt de oorspronkelijke `Verschilscore` (links) met vier scenario's op basis van de posterior verdeling van de oppervlakte-gecorrigeerde drempelwaarde (rechts).
+
+```{r}
+#| code-fold: true
+#| fig.width: 8
+#| fig.height: 6
+# Aggregate by species count (waarde) and facet for paired lines
+paired_shift_wide <- paired_all |>
+  dplyr::group_by(facet_label, waarde, verschilscore_orig,
+                  verschilscore_post) |>
+  dplyr::summarise(n_plots = dplyr::n(), .groups = "drop") |>
+  dplyr::mutate(
+    status_groep = factor(
+      dplyr::case_when(
+        verschilscore_orig >= 0 ~ "Al gunstig",
+        verschilscore_post >= 0 ~ "Verschuift naar gunstig",
+        TRUE ~ "Blijft ongunstig"
+      ),
+      levels = status_levels
+    )
+  )
+
+# Long format for paired lines and points
+paired_shift <- paired_shift_wide |>
+  tidyr::pivot_longer(
+    cols = c(verschilscore_orig, verschilscore_post),
+    names_to = "type",
+    values_to = "verschilscore"
+  ) |>
+  dplyr::mutate(
+    type = factor(
+      type,
+      levels = c("verschilscore_orig", "verschilscore_post"),
+      labels = c(
+        paste0("Origineel\n(ref = ", ref_val_6510_hu, ")"),
+        "Aangepast"
+      )
+    )
+  )
+
+# Midpoint labels showing exact number of plots above each line
+label_df <- paired_shift_wide |>
+  dplyr::mutate(
+    x_mid = 1.5,
+    y_mid = (verschilscore_orig + verschilscore_post) / 2,
+    label = paste0("n = ", n_plots)
+  )
+
+# Plot faceted paired lines with background boxplot and midpoint plot counts
+ggplot() +
+  geom_hline(yintercept = 0, linetype = "dashed", colour = "#555555") +
+  geom_boxplot(
+    data = boxplot_df,
+    aes(x = type, y = verschilscore, group = type),
+    width = 0.28,
+    fill = "grey90",
+    colour = "grey45",
+    alpha = 0.6,
+    outlier.shape = NA
+  ) +
+  geom_line(
+    data = paired_shift,
+    aes(
+      x = type,
+      y = verschilscore,
+      group = waarde,
+      colour = status_groep,
+      linewidth = n_plots
+    ),
+    alpha = 0.75,
+    show.legend = TRUE
+  ) +
+  geom_point(
+    data = paired_shift,
+    aes(
+      x = type,
+      y = verschilscore,
+      colour = status_groep,
+      size = n_plots
+    ),
+    alpha = 0.9,
+    show.legend = TRUE
+  ) +
+  geom_text(
+    data = label_df,
+    aes(x = x_mid, y = y_mid, label = label, colour = status_groep),
+    vjust = -0.8,
+    size = 3.0,
+    fontface = "bold",
+    show.legend = FALSE
+  ) +
+  facet_wrap(~ facet_label, ncol = 2) +
+  scale_linewidth_continuous(range = c(0.6, 3.5), name = "Aantal plots (n)") +
+  scale_size_continuous(range = c(1.5, 5), name = "Aantal plots (n)") +
+  scale_colour_manual(
+    values = c(
+      "Al gunstig" = "#1b7837",
+      "Verschuift naar gunstig" = "#1f78b4",
+      "Blijft ongunstig" = "#c04384"
+    ),
+    name = "Statusverschuiving",
+    drop = FALSE
+  ) +
+  scale_y_continuous(limits = c(-1, NA), breaks = seq(-1, 1, 0.25)) +
+  labs(
+    title = "Gepaarde verschuiving van de verschilscore",
+    x = NULL,
+    y = "Verschilscore (-1 tot +1)"
+  )
+```
+
+# Conclusie en vervolgstappen
+
+## Conclusie voor piloothabitat `6510_hu`
+
+De verkennende analyse voor `6510_hu` toont aan dat het `brms`-kwantielregressiemodel op basis van de Nederlandse referentiedataset een verwachte drempelwaarde oplevert die voor een standaardproefvlak van $9\text{ m}^2$ volledig onder de oorspronkelijke referentiewaarde (`r ref_val_6510_hu` sleutelsoorten) ligt.
+
+Op het niveau van de meetnetproefvlakken (n = `r nrow(plot_eval_summary)`) blijft het effect op de uiteindelijke LSVI-beoordeling voor dit habitattype echter beperkt:
+
+- **Beperkte modelonzekerheid in de praktijk:** na het naar boven afronden (`ceiling()`) blijkt de spreiding over de posterior draws relatief klein.
+- **Overwegend ongunstige uitgangssituatie:** geen enkel proefvlak haalde de oorspronkelijke referentiewaarde, en ook na oppervlaktecorrectie blijft het overgrote deel van de proefvlakken in alle posterior draws ongunstig (85,6%). Slechts een kleine groep proefvlakken (14,4%) valt in de "grijze zone" waar de modelonzekerheid de beoordeling doet kantelen.
+- **Duidelijke methodische afbakening nodig:** het is niet vanzelfsprekend dat dit beeld representatief is voor andere habitattypes. Voor habitats waar meer proefvlakken rond de drempelwaarde liggen of waar het `brms`-model een breder geloofwaardigheidsinterval vertoont, kan de oppervlaktecorrectie (en de onzekerheid errond) wél een grote impact hebben op de LSVI-beoordeling.
+
+## Vervolgstappen
+
+1. **Afkapping op de oorspronkelijke drempelwaarde loslaten:** in de huidige implementatie (`inbo/LSVI#238`) wordt de gecorrigeerde drempelwaarde afgekapt op de oorspronkelijke referentiewaarde via `pmin(..., ref_orig)`. In de verdere verkenning laten we deze afkapping vallen, zodat we de volledige bandbreedte van de modelvoorspellingen (ook eventuele verhogingen bij grotere proefvlakken of andere habitattypes) zuiver kunnen evalueren.
+2. **Opschalen naar alle habitattypes via een `targets`-pipeline:** om de impact voor alle relevante habitattypes efficiënt en reproduceerbaar te onderzoeken, zetten we een `targets`-workflow op. Per habitattype worden het `brms`-model, de LSVI-berekening (`berekenLSVIbasis()`) en de posterior evaluaties automatisch in parallel of incrementeel doorgerekend en gecachet, waarna ze via een geparametriseerd Quarto-rapport per habitattype gevisualiseerd worden.
+3. **Evalueren van de impact over habitattypes heen:** op basis van de volledige `targets`-pipeline vergelijken we voor alle habitattypes (a) hoe groot de posterior onzekerheid rond de gecorrigeerde drempelwaarde is, en (b) in welke mate die variatie daadwerkelijk doorwerkt in de statusbeoordeling en de `Verschilscore`.
+
+## Bijkomende suggesties van Gemini
+
+1. **Gevoeligheid voor afrondingsmethode (`ceiling()` vs. `round()` / `floor()`):** voor `6510_hu` valt de *grijze zone* precies op de breuklijn tussen twee gehele drempelwaarden. In je `targets`-pipeline kun je heel goedkoop zowel `ceiling()` als `round()` meenemen om te zien hoe sterk die keuze de statusbeoordeling beïnvloedt.
+2. **Doorrekenen naar hogere aggregatieniveaus:** nu focus je terecht op `Resultaat_detail` (`aantal sleutelsoorten`). In een tweede stap per habitattype is het waardevol om te kijken hoe vaak een aangepaste drempelwaarde effectief het *globale* oordeel (`Resultaat_globaal`, bv. via `1-out-all-out` of de Habitatrichtlijn-rapportagedrempel van 75%) doet verschuiven—want als andere indicatoren al ongunstig zijn, verandert de globale status niet.
+3. **Habitattypes met meerdere voorwaarden onder `sleutelsoorten`:** zoals je zelf al liet zien in de verkenning, hebben sommige habitattypes meerdere voorwaarden binnen de indicator `sleutelsoorten`. Voor je de `targets`-pipeline bouwt, loont het de moeite om expliciet vast te leggen hoe de schaalcorrectie in die gevallen wordt toegepast.
+4. **Effect van $S = 0$ in het `brms`-model:** in de trainingsdataset zijn opnames zonder sleutelsoorten ($S = 0$) verwijderd vanwege de log-transformatie. Het is de moeite om (samen met Hans) kort te documenteren hoe groot dat aandeel nullen is per habitattype, omdat het weglaten van $S = 0$ bij zeer soortenarme habitats de geschatte mediaan licht naar boven kan trekken.
+5. **Overgang van *verschilscore* naar onzekerheidsband:** voor de visualisatie in je rapport kun je bij het uitbreiden naar andere habitattypes eventueel nog een korte overzichtstabel per habitattype toevoegen met `n_plots`, `% grijze zone` en `gemiddelde verschuiving in verschilscore`, zodat beleidsmakers in één oogopslag zien voor welke habitats de aanpassing het meest gevoelig is.

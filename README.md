@@ -39,6 +39,31 @@ Wanneer ongewijzigde drempelwaardes worden toegepast op kleinere standaardproefv
 Voortbouwend op de verkennende implementatie rond *species–area* relaties in [inbo/LSVI#238](https://github.com/inbo/LSVI/pull/238) dient deze repository voor een methodologische verkenning van hoe oppervlakte-afhankelijke drempelwaardes betrouwbaar en ecologisch onderbouwd gebruikt kunnen worden.
 Bovendien beogen we het opzetten van een transparante en reproduceerbare workflow waarbij we de implementatie in het [LSVI](https://github.com/inbo/LSVI) package uittesten.
 
+## Data plaatsen
+
+De ruwe invoerbestanden en het aangeleverde `brms`-modelobject worden niet meegeversioneerd in Git (zie `.gitignore`), maar lokaal opgeslagen in de map `data/` volgens onderstaande structuur:
+
+```text
+data/
+├── brms/
+│   └── kwantregr_resultaten_6510_hu.rds   # Gefitte brms-kwantielregressie (6510_hu)
+└── grassland_marsh/
+    └── input/
+        ├── data_habitat_gr_bm.*           # git2rdata-bestanden (.tsv / .yml)
+        ├── data_soorten_kenm_gr_bm.*
+        └── data_voorwaarden_gr_bm.*
+```
+
+## Script uitvoeren
+
+1. **Open het project in RStudio:** dubbelklik op `lsvi-species-area.Rproj` zodat het werkdirectory (`here::here()`) correct ingesteld staat op de hoofdmap van de repository.
+2. **Controleer vereiste packages:** zorg ervoor dat de gebruikte packages geïnstalleerd zijn (`tidyverse`, `knitr`, `LSVI`, `git2rdata`, `brms`, `posterior`, `INBOtheme`, `conflicted`, `here`).
+3. **Render het Quarto-document:** open het `.qmd`-bestand in de map `source/` en klik in RStudio op `Render`, of voer het volgende uit in de terminal vanuit de hoofdmap van het project:
+
+```bash
+quarto render source/<jouw_bestandsnaam>.qmd
+```
+
 ## Structuur van de repository
 
 ```text
