@@ -883,7 +883,7 @@ ggplot(
   )
 ```
 
-Onderstaande figuur vergelijkt de oorspronkelijke `Verschilscore` (links, berekend t.o.v. de standaard referentiewaarde van `r ref_val_6510_hu` sleutelsoorten) met vier scenario's op basis van de posterior verdeling van de oppervlakte-gecorrigeerde drempelwaarde (rechts):
+Onderstaande figuur vergelijkt de proportie gunstige en ongunstige proefvlakken (links, berekend t.o.v. de standaard referentiewaarde van `r ref_val_6510_hu` sleutelsoorten) met vier scenario's op basis van de posterior verdeling van de oppervlakte-gecorrigeerde drempelwaarde (rechts):
 
 - **Posterior gemiddelde:** voor elke mogelijke gehele drempelwaarde wordt eerst de herschaalde verschilscore berekend, waarna het gemiddelde over alle posterior draws wordt genomen (rekening houdend met de kans op elke drempelwaarde). De vermelde `ref` is het gemiddelde van `thresh_ceiling`.
 - **Posterior mediaan:** de verschilscore wanneer de mediaan van `thresh_ceiling` als vaste gehele drempelwaarde wordt gebruikt.
@@ -891,8 +891,6 @@ Onderstaande figuur vergelijkt de oorspronkelijke `Verschilscore` (links, bereke
 
 ```{r}
 #| code-fold: true
-#| fig.width: 8
-#| fig.height: 6
 
 # Calculate maximum number of key species in the reference list
 max_sleutelsoorten <- soortenlijst %>%
@@ -1026,6 +1024,68 @@ boxplot_df <- paired_all |>
     )
   )
 
+# Calculate proportion and count of Gunstig vs. Ongunstig per facet and type
+prop_df <- boxplot_df |>
+  dplyr::mutate(
+    status = factor(
+      dplyr::if_else(verschilscore >= 0, "Gunstig", "Ongunstig"),
+      levels = c("Gunstig", "Ongunstig")
+    )
+  ) |>
+  dplyr::count(facet_label, type, status, .drop = FALSE) |>
+  dplyr::group_by(facet_label, type) |>
+  dplyr::mutate(
+    prop = n / sum(n),
+    label = dplyr::if_else(
+      prop >= 0.1,
+      sprintf("%.1f%%\n(n = %d)", prop * 100, n),
+      ""
+    )
+  ) |>
+  dplyr::ungroup()
+```
+
+```{r}
+#| code-fold: true
+#| fig.width: 8
+#| fig.height: 6
+# Stacked bar plot showing proportions per facet
+ggplot(prop_df, aes(x = type, y = prop, fill = status)) +
+  geom_col(width = 0.65, colour = "white") +
+  geom_text(
+    aes(label = label),
+    position = position_stack(vjust = 0.5),
+    colour = "white",
+    fontface = "bold",
+    size = 3.2
+  ) +
+  facet_wrap(~ facet_label, ncol = 2) +
+  scale_y_continuous(
+    labels = scales::label_percent(accuracy = 1),
+    expand = expansion(mult = c(0, 0.03))
+  ) +
+  scale_fill_manual(
+    values = c("Gunstig" = "#1b7837", "Ongunstig" = "#c04384"),
+    name = "Status",
+    drop = FALSE
+  ) +
+  labs(
+    title = "Proportie gunstige en ongunstige proefvlakken",
+    x = NULL,
+    y = "Aandeel proefvlakken"
+  ) +
+  theme(
+    panel.grid.major.x = element_blank(),
+    legend.position = "bottom"
+  )
+```
+
+Onderstaande figuur vergelijkt de oorspronkelijke `Verschilscore` (links) met vier scenario's op basis van de posterior verdeling van de oppervlakte-gecorrigeerde drempelwaarde (rechts).
+
+```{r}
+#| code-fold: true
+#| fig.width: 8
+#| fig.height: 6
 # Aggregate by species count (waarde) and facet for paired lines
 paired_shift_wide <- paired_all |>
   dplyr::group_by(facet_label, waarde, verschilscore_orig,
