@@ -825,7 +825,7 @@ status_transition_summary <- plot_eval_summary |>
 kable(status_transition_summary, digits = 1)
 ```
 
-We groeperen we de proefvlakken op basis van hun waargenomen aantal sleutelsoorten (`waarde_num`).
+We groeperen de proefvlakken op basis van hun waargenomen aantal sleutelsoorten (`waarde_num`).
 De hoogte van elke balk toont de posterior kans op een gunstige status voor dat aantal soorten, terwijl het label boven elke balk het aantal proefvlakken (`n`) weergeeft. De kleur duidt de oorspronkelijke beoordeling (`status_orig` bij referentiewaarde `r ref_val_6510_hu`) aan.
 
 ```{r}
@@ -1047,7 +1047,7 @@ prop_df <- boxplot_df |>
 
 ```{r}
 #| code-fold: true
-#| fig.width: 8
+#| fig.width: 6
 #| fig.height: 6
 # Stacked bar plot showing proportions per facet
 ggplot(prop_df, aes(x = type, y = prop, fill = status)) +
