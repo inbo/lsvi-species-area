@@ -10,6 +10,7 @@ Language
 author
 boshabitats
 funder
+gecachet
 gefitte
 glanshavergraslanden
 habitatsubtype
@@ -19,10 +20,13 @@ inbo
 intercept
 kwantielcurve
 kwantielregressie
+kwantielregressiemodel
 meetnetgegevens
+meetnetproefvlakken
 moerashabitattypen
 nl
 person
+pipeline
 posterior
 proefvlakgrootte
 proefvlakniveau

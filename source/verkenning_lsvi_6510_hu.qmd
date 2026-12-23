@@ -55,9 +55,9 @@ In dit verkennende document onderzoeken we hoe de referentiewaarde voor de indic
 
 Concreet kent deze verkenning drie doelstellingen:
 
-1. **Dataverkenning en modelinspectie:** De beschikbare data en het verkennende `brms`-model (voorgesteld door Hans Van Calster voor piloothabitat `6510_hu`) inlezen, inspecteren en ecologisch interpreteren.
+1. **Dataverkenning en modelinspectie:** De beschikbare data en het verkennende `brms`-model (voorgesteld door Hans Van Calster voor piloothabitat `6510_hu`) inlezen en inspecteren.
 2. **Testen van de huidige LSVI-implementatie:** De standaard LSVI-berekening vergelijken met de voorlopige oppervlakte-gecorrigeerde implementatie uit *pull request* [inbo/LSVI#238](https://github.com/inbo/LSVI/pull/238).
-3. **Verkennen van modelonzekerheid:** Nagaan hoe we de volledige posterior distributie uit het `brms`-model (in plaats van enkel een puntschatting met `ceiling()`-afronding) kunnen meenemen bij het afleiden van nieuwe drempelwaardes en de bijhorende LSVI-beoordeling.
+3. **Verkennen van modelonzekerheid:** Nagaan hoe we de volledige posterior distributie uit het `brms`-model kunnen meenemen bij het afleiden van nieuwe drempelwaardes en de bijhorende LSVI-beoordeling.
 
 # Methodiek
 
@@ -90,8 +90,10 @@ waarbij:
 - $\log(c)$ het intercept (het verwachte aantal soorten op log-schaal bij een eenheidsoppervlakte van $1\text{ m}^2$);
 - $z$ de helling is die aangeeft hoe sterk het aantal soorten toeneemt met de oppervlakte.
 
-In de voorlopige aanpak worden deze parameters per habitatsubtype geschat met Bayesiaanse kwantielregressie (`brms`) op een referentiedataset.
-Door een specifiek kwantiel ($\tau$, zoals de mediaan $\tau = 0{,}50$ of een hoger referentiekwantiel) te modelleren, geeft de curve weer welk aantal sleutelsoorten bij een gegeven oppervlakte $A$ als referentie geldt.
+In de voorlopige aanpak worden deze parameters per habitatsubtype geschat met Bayesiaanse kwantielregressie (`brms`) op een referentiedataset uit Nederland.
+In plaats van het gemiddelde te modelleren, richten we ons op de mediaan ($\tau = 0{,}50$).
+Dat betekent dat de geschatte SAR-curve de typische waarde weergeeft: bij een gegeven oppervlakte $A$ ligt de helft van de referentieproefvlakken onder deze curve en de andere helft erboven.
+In tegenstelling tot een klassieke regressie (die het gemiddelde schat) is de mediaan bovendien veel minder gevoelig voor extreme uitschieters (proefvlakken met uitzonderlijk weinig of veel sleutelsoorten).
 
 ## Stappenplan in deze verkenning
 
@@ -111,7 +113,7 @@ $$
 
    en vergelijken de resulterende LSVI-beoordeling met de ongewijzigde standaardberekening uit het `LSVI`-package.
 
-3. **Doorrekenen van posterior onzekerheid:** In plaats van enkel de puntschatting naar boven af te ronden met `ceiling()`, extraheren we de posterior draws uit het `brms`-model. We evalueren de geloofwaardigheidsintervallen rond de voorspelde drempelwaarde en testen alternatieve beslisregels (zoals afronding via `round()` vs. `ceiling()`, of directe propagatie van de onzekerheid naar de LSVI-status per proefvlak).
+3. **Doorrekenen van posterior onzekerheid:** In plaats van enkel de puntschatting naar boven af te ronden met `ceiling()`, extraheren we de posterior draws uit het `brms`-model. We evalueren de geloofwaardigheidsintervallen rond de voorspelde drempelwaarde en vergelijken de LSVI beoordeling onder verschillende scenario's.
 
 # Data inlezen
 
@@ -154,7 +156,7 @@ glimpse(data_voorwaarden)
 
 ## Modelobject `brms` (kwantielregressie `6510_hu`)
 
-Voorbeeldobject met gefitte `brms`-kwantielregressie voor habitatsubtype `6510_hu` (aangeleverd door Hans Van Calster)
+Voorbeeldobject met gefitte `brms`-kwantielregressie voor habitatsubtype `6510_hu` (aangeleverd door Hans Van Calster).
 Opnames zonder sleutelsoorten ($S = 0$) zijn vooraf uit de trainingsdataset verwijderd vanwege de log-transformatie ($\log(S)$)
 
 ```{r}
@@ -189,6 +191,8 @@ obs_df <- brm6510_hu$data |>
     soorten_orig = exp(.data[[all.vars(formula(brm6510_hu)$formula)[1]]])
   )
 ```
+
+> De curve ziet er niet uit als de klassieke *species–area* relatie omdat we de x-as transformeren zodat de figuur duidelijker is.
 
 ```{r}
 #| code-fold: true
@@ -236,7 +240,7 @@ ggplot() +
 Voorspelling voor een standaard vegetatieproefvlak van $3 \times 3\text{ m}$ ($9\text{ m}^2$):
 
   - `posterior_epred()` berekent de posterior distributie van het verwachte aantal sleutelsoorten bij $9\text{ m}^2$, waarna `exp()` de waarden terugzet naar de oorspronkelijke schaal
-  - `summarize_draws()` vat deze posterior verdeling samen (o.a. gemiddelde, mediaan en 90%-geloofwaardigheidsinterval `q5`–`q95`) zodat de onzekerheid rond de nieuwe drempelwaarde zichtbaar wordt
+  - `summarize_draws()` vat deze posterior verdeling samen (o.a. gemiddelde, mediaan en 95%-geloofwaardigheidsinterval `q5`–`q95`) zodat de onzekerheid rond de nieuwe drempelwaarde zichtbaar wordt
 
 ```{r}
 # Generate posterior predictions on the original species count scale
@@ -452,6 +456,7 @@ Daar zien we immers het meest directe effect van een oppervlakte-afhankelijke dr
 ## Posterior verdeling drempelwaarde sleutelsoorten
 
 De schatting op basis van het model is duidelijk lager dan de oorspronkelijke referentiewaarde.
+We kijken naar de posterior mediaan en 95 % geloofwaardigheidsinterval.
 
 ```{r}
 # Use posterior summaries
@@ -552,7 +557,7 @@ ggplot() +
     breaks = seq(0, 100, 2)
   ) +
   labs(
-    title = "Species–area relatie voor sleutelsoorten (6510_hu)",
+    title = "Species–area relatie voor sleutelsoorten",
     x = expression("Oppervlakte (" * m^2 * ", log-schaal)"),
     y = "Aantal sleutelsoorten"
   )
@@ -635,11 +640,10 @@ ggplot(threshold_df, aes(x = expected_S)) +
     expand = expansion(mult = c(0, 0.18))
   ) +
   scale_x_continuous(
-    expand = expansion(mult = c(0, 0.05))
+    expand = expansion(mult = c(0, 0.1))
   ) +
   labs(
-    title = paste("Posterior verdeling van het verwachte aantal sleutelsoorten",
-                  "(6510_hu, 9 m²)"),
+    title = "Posterior verdeling van het verwachte aantal sleutelsoorten",
     x = "Verwacht aantal sleutelsoorten (S)",
     y = "Aantal posterior draws"
   )
@@ -1193,4 +1197,26 @@ ggplot() +
 
 # Conclusie en vervolgstappen
 
-...
+## Conclusie voor piloothabitat `6510_hu`
+
+De verkennende analyse voor `6510_hu` toont aan dat het `brms`-kwantielregressiemodel op basis van de Nederlandse referentiedataset een verwachte drempelwaarde oplevert die voor een standaardproefvlak van $9\text{ m}^2$ volledig onder de oorspronkelijke referentiewaarde (`r ref_val_6510_hu` sleutelsoorten) ligt.
+
+Op het niveau van de meetnetproefvlakken (n = `r nrow(plot_eval_summary)`) blijft het effect op de uiteindelijke LSVI-beoordeling voor dit habitattype echter beperkt:
+
+- **Beperkte modelonzekerheid in de praktijk:** na het naar boven afronden (`ceiling()`) blijkt de spreiding over de posterior draws relatief klein.
+- **Overwegend ongunstige uitgangssituatie:** geen enkel proefvlak haalde de oorspronkelijke referentiewaarde, en ook na oppervlaktecorrectie blijft het overgrote deel van de proefvlakken in alle posterior draws ongunstig (85,6%). Slechts een kleine groep proefvlakken (14,4%) valt in de "grijze zone" waar de modelonzekerheid de beoordeling doet kantelen.
+- **Duidelijke methodische afbakening nodig:** het is niet vanzelfsprekend dat dit beeld representatief is voor andere habitattypes. Voor habitats waar meer proefvlakken rond de drempelwaarde liggen of waar het `brms`-model een breder geloofwaardigheidsinterval vertoont, kan de oppervlaktecorrectie (en de onzekerheid errond) wél een grote impact hebben op de LSVI-beoordeling.
+
+## Vervolgstappen
+
+1. **Afkapping op de oorspronkelijke drempelwaarde loslaten:** in de huidige implementatie (`inbo/LSVI#238`) wordt de gecorrigeerde drempelwaarde afgekapt op de oorspronkelijke referentiewaarde via `pmin(..., ref_orig)`. In de verdere verkenning laten we deze afkapping vallen, zodat we de volledige bandbreedte van de modelvoorspellingen (ook eventuele verhogingen bij grotere proefvlakken of andere habitattypes) zuiver kunnen evalueren.
+2. **Opschalen naar alle habitattypes via een `targets`-pipeline:** om de impact voor alle relevante habitattypes efficiënt en reproduceerbaar te onderzoeken, zetten we een `targets`-workflow op. Per habitattype worden het `brms`-model, de LSVI-berekening (`berekenLSVIbasis()`) en de posterior evaluaties automatisch in parallel of incrementeel doorgerekend en gecachet, waarna ze via een geparametriseerd Quarto-rapport per habitattype gevisualiseerd worden.
+3. **Evalueren van de impact over habitattypes heen:** op basis van de volledige `targets`-pipeline vergelijken we voor alle habitattypes (a) hoe groot de posterior onzekerheid rond de gecorrigeerde drempelwaarde is, en (b) in welke mate die variatie daadwerkelijk doorwerkt in de statusbeoordeling en de `Verschilscore`.
+
+## Bijkomende suggesties van Gemini
+
+1. **Gevoeligheid voor afrondingsmethode (`ceiling()` vs. `round()` / `floor()`):** voor `6510_hu` valt de *grijze zone* precies op de breuklijn tussen twee gehele drempelwaarden. In je `targets`-pipeline kun je heel goedkoop zowel `ceiling()` als `round()` meenemen om te zien hoe sterk die keuze de statusbeoordeling beïnvloedt.
+2. **Doorrekenen naar hogere aggregatieniveaus:** nu focus je terecht op `Resultaat_detail` (`aantal sleutelsoorten`). In een tweede stap per habitattype is het waardevol om te kijken hoe vaak een aangepaste drempelwaarde effectief het *globale* oordeel (`Resultaat_globaal`, bv. via `1-out-all-out` of de Habitatrichtlijn-rapportagedrempel van 75%) doet verschuiven—want als andere indicatoren al ongunstig zijn, verandert de globale status niet.
+3. **Habitattypes met meerdere voorwaarden onder `sleutelsoorten`:** zoals je zelf al liet zien in de verkenning, hebben sommige habitattypes meerdere voorwaarden binnen de indicator `sleutelsoorten`. Voor je de `targets`-pipeline bouwt, loont het de moeite om expliciet vast te leggen hoe de schaalcorrectie in die gevallen wordt toegepast.
+4. **Effect van $S = 0$ in het `brms`-model:** in de trainingsdataset zijn opnames zonder sleutelsoorten ($S = 0$) verwijderd vanwege de log-transformatie. Het is de moeite om (samen met Hans) kort te documenteren hoe groot dat aandeel nullen is per habitattype, omdat het weglaten van $S = 0$ bij zeer soortenarme habitats de geschatte mediaan licht naar boven kan trekken.
+5. **Overgang van *verschilscore* naar onzekerheidsband:** voor de visualisatie in je rapport kun je bij het uitbreiden naar andere habitattypes eventueel nog een korte overzichtstabel per habitattype toevoegen met `n_plots`, `% grijze zone` en `gemiddelde verschuiving in verschilscore`, zodat beleidsmakers in één oogopslag zien voor welke habitats de aanpassing het meest gevoelig is.
